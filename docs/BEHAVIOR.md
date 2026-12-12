@@ -182,6 +182,7 @@ flowchart TD
     P -- "Ask" --> Q(["Higher quality available"])
     Q -- "Converted" --> B2
     Q -- "Native" --> S
+    Q -- "Files" --> K["Take the best and keep it in Files, this once. Nothing is converted"]
 ```
 
 > **Higher quality available**
@@ -192,9 +193,10 @@ flowchart TD
 |---|---|---|
 | 🎞️ 2160p60 · Converted | Downloads the best version; it is converted when saved. The link is not read a second time | `HigherQuality.test_the_question_names_both_versions_and_converted_is_one_tap` |
 | ⚡ 1080p60 · Native | Downloads the best version Photos plays without converting | `HigherQuality.test_native_takes_the_best_photos_plays` |
+| 📁 2160p60 · Files | Downloads the best version and keeps it in Files as downloaded, this once. **Save to** is not changed | `HigherQuality.test_files_keeps_the_best_version_as_downloaded_this_once` |
 | Cancel | Nothing is downloaded | `HigherQuality.test_cancel_downloads_nothing` |
 
-The question explains nothing: the two buttons say what there is to know. The two sizes are those of the video in question; "HDR" follows the size when that version is HDR.
+The question explains nothing: the buttons say what there is to know. The two sizes are those of the video in question; "HDR" follows the size when that version is HDR.
 
 | Situation | Asked? | Test |
 |---|---|---|
@@ -277,17 +279,20 @@ The album is remembered while **Save to** is Files, and used again when it is se
 
 In October 2026 Reddit closed the data pages that yt-dlp and gallery-dl read. They now answer "You've been blocked by network security" to everyone: on any network, signed in or not, even to a browser. What Reddit still serves is the post's own page, to a browser that runs its scripts.
 
-a-Shell has such a browser, the one **Sign in** uses. For a Reddit link the helper opens the post there, as a visitor would, reads from the page where the photo or video is, and gives those addresses to the download tools. This is the only route for Reddit; the tools are not asked about the post.
+a-Shell has such a browser, the one **Sign in** uses. For a Reddit link the helper asks for the post's page from there, as the site's own pages do, reads from it where the photo or video is, and gives those addresses to the download tools. This is the only route for Reddit; the tools are not asked about the post.
 
 ```mermaid
 flowchart TD
     L["Reddit link, share links included"] --> B{"Browser already on reddit.com?"}
     B -- "no" --> R["Open reddit.com/robots.txt"] --> P
-    B -- "yes" --> P["Open the post, as a link within the site"]
-    P --> W{"Is the post on the page yet?"}
+    B -- "yes" --> P["Ask Reddit for the post's page"]
+    P --> A{"Is the post in the answer?"}
+    A -- "yes" --> M["Read its kind and where its media is"]
+    A -- "no" --> S["Show the answer in the browser, so a checking page can run"]
+    S --> W{"Is the post on the page yet?"}
     W -- "not yet" --> W
-    W -- "yes" --> M["Read its kind and where its media is"]
-    W -- "40 s pass" --> F(["Download failed"])
+    W -- "yes" --> M
+    W -- "block page, or 40 s pass" --> F(["Download failed"])
     M --> K["Put the browser back where it was"]
     K -- "video" --> Y["yt-dlp, with the video's manifest"]
     K -- "photos" --> G["gallery-dl, with the originals' addresses"]
@@ -295,7 +300,7 @@ flowchart TD
     K -- "none" --> F
 ```
 
-The detour through `robots.txt` matters on a phone with the Reddit app: iOS hands a Reddit address to the app when it is opened from another site, and leaves it in the browser when it is a link within reddit.com. All of this happens inside a-Shell without the page being shown, and the browser is returned to whatever it was showing before (`RedditThroughTheBrowser.test_browser_is_returned_to_the_page_it_was_showing`).
+The page is asked for, not gone to, because of how a-Shell's browser treats a refusal: when Reddit answers a visit with an error status, which is how its checking and block pages arrive, a-Shell drops the page and stays where it was. That is what 1.8 ran into on the test device: the browser never left `robots.txt` and the log could not say why. Now the answer is always seen. Its status, title and first words go to the log (`RedditThroughTheBrowser.test_what_reddit_answered_is_written_to_the_log`), and a block page ends the wait at once. `robots.txt` is the starting point because it runs nothing and no app claims it. All of this happens inside a-Shell without the page being shown, and the browser is returned to whatever it was showing before (`RedditThroughTheBrowser.test_browser_is_returned_to_the_page_it_was_showing`).
 
 | Post | Result | Test |
 |---|---|---|
@@ -303,7 +308,7 @@ The detour through `robots.txt` matters on a phone with the Reddit app: iOS hand
 | Video hosted by Reddit | Downloaded with sound by yt-dlp, named by the post's title | `RedditThroughTheBrowser.test_video_post_goes_to_yt_dlp_with_its_manifest` |
 | Link to another site | Downloaded from that site in the usual way | `RedditThroughTheBrowser.test_post_that_links_elsewhere_is_downloaded_from_there` |
 | Gallery over the ask-first limit | The [large download](#large-downloads) question, with the exact count | `RedditThroughTheBrowser.test_large_gallery_still_asks_first` |
-| Reddit first shows a page that checks the browser | Waited through | `RedditThroughTheBrowser.test_the_page_is_waited_for_while_reddit_checks_the_browser` |
+| Reddit first answers with a page that checks the browser | The page is shown in the browser and waited through | `RedditThroughTheBrowser.test_the_page_is_waited_for_while_reddit_checks_the_browser` |
 | Text post | [Download failed](#when-a-download-fails): No photo or video in this post. | `RedditThroughTheBrowser.test_post_without_media_and_a_browser_that_never_answers` |
 | Reddit shows its block page to the browser | Download failed: Reddit blocked a-Shell's browser. | `RedditThroughTheBrowser.test_a_block_is_reported_as_reddits_and_not_blamed_on_the_account` |
 | The post never appears | Download failed: Reddit did not show the post. When UMDL is not signed in to Reddit, "Sign in to Reddit." is added and the menu's advice is to sign in | `RedditThroughTheBrowser.test_a_post_reddit_does_not_show_points_to_signing_in_only_when_signed_out` |
@@ -542,7 +547,7 @@ a-Shell runs commands for a shortcut in two ways. Background commands return the
 
 Every background command is run with a-Shell's "continue after an error" option. Without it, a-Shell reports a failed action and Shortcuts stops with "There was a problem running the shortcut", naming neither the action nor the reason (`Hygiene.test_background_commands_survive_a_failing_command`). The shortcut never asks a-Shell for a file.
 
-The helper also keeps the tools current by itself: it installs any that are missing, upgrades them once a day, and replaces itself when this repository publishes a newer helper for the same protocol.
+Nothing updates by itself (`Errors.test_nothing_updates_by_itself`). The helper installs a tool that is missing, and the first run after setup fetches the optional parts once. After that the tools are upgraded, and the helper replaced by a newer one for the same protocol, only by **Update tools** in the menu or **Update tools, retry** after a failure.
 
 ## Prompts that come from iOS
 

@@ -1,7 +1,7 @@
 {
-  "shortcut": "1.9.0",
-  "helper": "1.9.0",
-  "protocol": 9,
+  "shortcut": "1.10.0",
+  "helper": "1.10.0",
+  "protocol": 10,
   "url": "https://github.com/TheKfcBandit/UMDL/releases/latest",
-  "notes": "Large downloads show the full count and take a custom selection. Galleries and playlists are saved in order."
+  "notes": "Nothing updates by itself. Higher quality available can save to Files. New icons."
 }
