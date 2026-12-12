@@ -217,7 +217,7 @@ When the best version would have to be converted and a smaller one would not, a-
 | 📁 2160p60 · Files | Downloads the best version and keeps it in Files as downloaded, this once. **Save to** is not changed | `HigherQuality.test_files_keeps_the_best_version_as_downloaded_this_once` |
 | Cancel | Nothing is downloaded | `HigherQuality.test_cancel_downloads_nothing` |
 
-The question explains nothing: the buttons say what there is to know. The sizes are those of the video in question; "HDR" follows the size when that version is HDR.
+The question explains nothing: the buttons say what there is to know. The sizes are those of the video in question; "HDR" follows the size when that version is HDR. Under the title, where the site gives them, are who posted the video and how long it is, as "Some Channel · 12:34" (`HigherQuality.test_the_question_says_who_posted_the_video_and_how_long_it_is`); the questions after the download carry the same line.
 
 ### After the download
 
@@ -274,7 +274,7 @@ This is the only route to Photos. a-Shell is allowed to add to Photos, so the he
 
 A conversion is always at the best quality: HEVC from the device's hardware encoder, the picture's size and frame rate unchanged, 10-bit and HDR colours kept, sound copied where Photos plays it. The encoder is given a bitrate well above the source's: 1.6 times for AV1, 1.3 times for VP9, and never under a floor for the size. If every encoder fails, the original is kept in Files.
 
-While it runs, a-Shell shows what is being converted and how far it is, for example "Converting 2160p60 HDR AV1 + AAC  41%". The size is named after the 16:9 frame the picture fills, so a 3840×1920 video is 2160p, not "1920p". The notification names the change, and the log records the ffmpeg arguments and how long it took.
+While it runs, a-Shell shows what is being converted and how far it is, for example "Converting 2160p60 HDR AV1 + AAC  41%  1:10", the last being the time left, shown once a few seconds have passed. The size is named after the 16:9 frame the picture fills, so a 3840×1920 video is 2160p, not "1920p". The notification names the change, and the log records the ffmpeg arguments and how long it took.
 
 Writing HEVC is done by the device's hardware. Reading the source is too, where the hardware can: ffmpeg is asked to use it whenever it is built to. VP9 is the exception, read in software for the reason given under [Which version is downloaded](#which-version-is-downloaded), and that is what makes a VP9 conversion slow.
 
@@ -562,7 +562,7 @@ A row with two values switches when tapped, with no menu in between. A row with 
 | Save to | The album's name, "Library" or "Files" | Menu **Save to**: **🖼️ Album** asks "Album name"; the album is used if Photos has it and made if not. **📚 Library** uses no album. **📁 Files** is [Saving to Files](#saving-to-files) | `Settings.test_change_album`, `Settings.test_save_to_files_and_back` |
 | Resolution | "Best" or "Up to 1080p" | Menu **Resolution**: Best, 2160p, 1440p, 1080p, 720p, 480p | `Settings.test_resolution_and_frame_rate_choices` |
 | Frame rate | "Best" or "Up to 30 fps" | Menu **Frame rate**: Best, 60 fps, 30 fps | `Settings.test_resolution_and_frame_rate_choices` |
-| Conversion | "Ask", "Always" or "Never"; "Off for Files" while **Save to** is Files | Menu **Convert for higher quality**: **❓ Ask**, **🎞️ Always**, **⚡ Never**. See [Higher quality available](#higher-quality-available) | `Settings.test_conversion_preference` |
+| Conversion | "Ask", "Always" or "Never"; "Off for Files" while **Save to** is Files | Menu **Conversion**: **❓ Ask**, **🎞️ Always**, **⚡ Never**. See [Higher quality available](#higher-quality-available) | `Settings.test_conversion_preference` |
 | Large downloads | Ask above *N* items | Asks "Ask above how many items?", filled in with the current number. Accepts 1 to 9999. Anything else: alert **Not saved**, "Enter 1 to 9999.", and the list returns | `Settings.test_change_threshold`, `Settings.test_a_bad_threshold_is_refused_and_the_list_returns` |
 | When finished | "Notify" or "Notify and open" | Switches. A notification is shown either way; the second also opens Photos, or the folder in Files when that is where the download went | `Settings.test_the_list_stays_open_and_each_change_is_saved_at_once`, `OneTap.test_open_photos_when_finished` |
 | Reset | Sign out or remove all | See below. Not listed during setup | `Settings.test_reset_sign_out` |

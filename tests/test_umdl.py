@@ -550,6 +550,13 @@ class Saving(Base):
         self.assertEqual(umdl.summary(3, "", ["VP9 → HEVC"], 1, 2),
                          "3 saved to Photos.\nConverted VP9 → HEVC.\n"
                          "1 kept in Files.\n2 failed.")
+        # Files as the destination, and a job an answer split between the two places.
+        self.assertEqual(umdl.summary(0, "Clips", [], 2, 0, dest="files"), "2 saved to Files.")
+        self.assertEqual(umdl.summary(2, "Clips", [], 1, 0, dest="files"), "2 saved to Clips.\n1 kept in Files.")
+        self.assertEqual(umdl.about_line({"uploader": "someone", "duration": 3723}), "someone · 1:02:03")
+        self.assertEqual(umdl.about_line({"duration": 42}), "0:42")
+        self.assertEqual(umdl.about_line({}), "")
+        self.assertEqual(umdl.titled("", "someone · 0:42"), "")
         self.assertEqual(umdl.summary(0, "", [], 1, 0, "a-Shell is not allowed to add to Photos."),
                          "Not saved to Photos.\n1 kept in Files.\n"
                          "a-Shell is not allowed to add to Photos.")

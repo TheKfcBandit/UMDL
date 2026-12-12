@@ -680,7 +680,7 @@ if @openSettings == "1" {
             }
 
             if @setting == "Conversion" {
-                menu "Convert for higher quality" {
+                menu "Conversion" {
                     item "❓ Ask":
                         @cfgConvert = "ask"
                     item "🎞️ Always":

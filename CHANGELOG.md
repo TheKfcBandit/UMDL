@@ -8,6 +8,10 @@ On the `v2` branch, not released. Builds from this branch fetch their helper fro
 - **Updates are offered.** When a newer helper, yt-dlp or gallery-dl exists, **Updates available** names them after a download, with Update and Later. Each set is offered once.
 - **Conversion has three plain meanings.** Always: the best version, converted for Photos whatever it takes. Never: the best version, never converted; what Photos cannot take is kept in Files as downloaded. Ask: every option, every time, including **Conversion needed** (Converted, Files) when Photos refuses a video and there was no smaller version to offer. Never used to mean "the best version Photos plays"; that is the Native button now.
 - **Hardware conversion unavailable.** With Conversion on Ask, UMDL asks before converting in software, or when the hardware pass fails: Software, Files, or Cancel. On Always it converts without asking; on Never it does not convert.
+- **Questions say more.** Under the title: who posted the video and how long it is, "Some Channel · 12:34".
+- **Converting shows the time left** beside the per cent.
+- A download that ends in two places says so: "2 saved to Clips. 1 kept in Files."
+- Settings: the Conversion menu is titled **Conversion**.
 - **Higher quality available** has a third choice, "2160p60 · Files": the best version, kept in Files as downloaded, this once.
 - **Reddit.** In 1.8 a-Shell's browser never left its starting page. a-Shell drops any page a site sends with an error status, which is how Reddit's checking and block pages arrive. UMDL now asks for the post's page instead of going to it, reads the post from the answer, and otherwise shows the answer in the browser so a checking page can run. The log records Reddit's status, title and first words. Not yet confirmed on a device.
 - **Icons** redrawn as coloured glyphs with no background, after the glyphs iOS offers for a shortcut's icon. Resume and Update tools, and Done and When finished, no longer share a glyph.

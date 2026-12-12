@@ -706,6 +706,16 @@ class HigherQuality(WithVersions):
         self.assertEqual(w.read_config()["dest"], CONFIG["dest"])   # the setting is untouched
         self.assertEqual(len(w.seen("menu")), 1)
 
+    def test_the_question_says_who_posted_the_video_and_how_long_it_is(self):
+        w = self.world
+        w.install(CONFIG)
+        scenario = self.many_versions()
+        scenario["ytdlp"]["raw"].update(channel="Some Channel", uploader="someone", duration=754)
+        w.set_scenario(scenario)
+        w.script(("menu", "Cancel"))
+        w.share(VIDEO)
+        self.assertEqual(w.seen("menu")[0][1], "Higher quality available\n\nMy clip\nSome Channel · 12:34")
+
     def test_cancel_downloads_nothing(self):
         w = self.world
         w.install(CONFIG)
@@ -1501,7 +1511,7 @@ class Settings(Flow):
         self.open_settings(w, ("list", "Conversion"), ("menu", "Never"),
                            ("list", "Conversion"), ("menu", "Always"), ("list", "Done"))
         prompt, items = w.seen("menu")[0][1:3]
-        self.assertEqual(prompt, "Convert for higher quality")
+        self.assertEqual(prompt, "Conversion")
         self.assertEqual(items, ["❓ Ask", "🎞️ Always", "⚡ Never"])
         self.assertEqual(w.seen("list")[2][4][3], "Never")
         self.assertEqual(w.seen("list")[3][4][3], "Always")

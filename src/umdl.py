@@ -1136,6 +1136,29 @@ def human_eta(seconds):
     return "%d:%02d" % (seconds // 60, seconds % 60)
 
 
+def human_length(seconds):
+    """A video's length: "0:42", "12:34", "1:02:03"."""
+    seconds = int(to_int(seconds, 0))
+    if seconds <= 0:
+        return ""
+    if seconds < 3600:
+        return "%d:%02d" % (seconds // 60, seconds % 60)
+    return "%d:%02d:%02d" % (seconds // 3600, seconds % 3600 // 60, seconds % 60)
+
+
+def about_line(info):
+    """Who posted a video and how long it is, for the line under its title in
+    a question: "Some Channel · 12:34"."""
+    who = str(info.get("channel") or info.get("uploader") or "").strip()[:40]
+    return " · ".join(x for x in (who, human_length(info.get("duration"))) if x)
+
+
+def titled(title, about=""):
+    """What a question shows under its heading: the title, then the about line."""
+    title = safe_title(title, "")[:60]
+    return title + ("\n" + about if title and about else "")
+
+
 def count_entries(entries, cap):
     """Count playlist entries without walking an endless feed.
     Returns (count, exact)."""
@@ -1276,6 +1299,8 @@ def ytdlp_download(ctx):
             count = min(count, COUNT_CAP)
     ui.done(title[:40] if title else "")
     ctx["title"] = ctx.get("title") or title
+    if not is_playlist:
+        ctx["about"] = ctx.get("about") or about_line(raw)
 
     if is_playlist and ctx["mode"] == "auto" and count > ctx["threshold"]:
         ask_how_much(ctx, title, count, exact, raw.get("channel") or raw.get("uploader") or "",
@@ -1297,7 +1322,7 @@ def ytdlp_download(ctx):
             log("versions: %s: %s" % (type(exc).__name__, exc))
         if ask:
             log("asking: %s converted, or %s as it is" % (plan["name"], plan["native_name"]))
-            raise Stop({"t": "choose", "url": url, "title": safe_title(title, "")[:60],
+            raise Stop({"t": "choose", "url": url, "title": titled(title, ctx.get("about", "")),
                         "best": plan["name"], "native": plan["native_name"]})
         chosen = plan.get("take")
         if to_photos and quality["native"]:
@@ -1986,7 +2011,7 @@ def ffmpeg(args, target, seconds=0):
     if seconds > 0:
         # ffmpeg writes its position to a file, which is read from here. Nothing
         # depends on reading a running command's output, which a-Shell may not allow.
-        label, stop = ui._label, threading.Event()
+        label, stop, began = ui._label, threading.Event(), time.time()
 
         def watch():
             while not stop.wait(0.5):
@@ -1997,7 +2022,11 @@ def ffmpeg(args, target, seconds=0):
                 except OSError:
                     continue
                 if found:
-                    ui._label = "%s  %d%%" % (label, min(99, int(int(found[-1]) / 1e6 / seconds * 100)))
+                    part = min(0.99, int(found[-1]) / 1e6 / seconds)
+                    spent = time.time() - began
+                    # Time left, once there is enough behind it to go by.
+                    left = human_eta(spent / part * (1 - part)) if part >= 0.03 and spent >= 5 else ""
+                    ui._label = "%s  %d%%%s" % (label, int(part * 100), "  " + left if left else "")
 
         watcher = threading.Thread(target=watch, daemon=True)
         watcher.start()
@@ -2484,7 +2513,9 @@ def place(ctx, item, library):
 
 def summary(saved, album, converted, kept, failed, reason="", dest="photos"):
     """The notification: where it went, then anything out of the ordinary."""
-    if dest == "files":
+    if dest == "files" and not saved:
+        # Everything went to Files. With some already in Photos, the lines
+        # below count each place.
         saved, kept, where = kept, 0, "Files"
     else:
         where = album or "Photos"
@@ -2580,6 +2611,7 @@ def state_fetch(job, ctx):
         raise Stop({"t": "error", "kind": kind, "msg": message, "url": url})
     job["items"] = stage(ctx, files)
     job["title"] = ctx.get("title") or ""
+    job["about"] = ctx.get("about") or ""
     job["failed"] = ctx["failed"]
     return "save"
 
@@ -2599,7 +2631,7 @@ def state_save(job, ctx):
             outcome = "kept" if to_files else place(ctx, item, library)
         except Stop as stop:
             # A question about this file. What is already saved stays saved.
-            stop.reply.update(url=ctx["url"], title=safe_title(job["title"], "")[:60])
+            stop.reply.update(url=ctx["url"], title=titled(job["title"], job.get("about", "")))
             raise
         except Exception as exc:
             # Whatever went wrong in there, this file is not lost.
@@ -2676,7 +2708,7 @@ def cmd_run(payload, blob):
         "slow": slow,
         "url": url, "dir": folder, "mode": mode, "items": items, "threshold": threshold,
         "quality": quality, "album": str(cfg.get("album") or "Recents"),
-        "titles": {}, "title": job["title"], "failed": job["failed"], "converted": job["converted"],
+        "titles": {}, "title": job["title"], "about": job.get("about", ""), "failed": job["failed"], "converted": job["converted"],
         "checkpoint": lambda: write_json(os.path.join(folder, "job.json"), job),
     }
     while job["state"] in MACHINE:
