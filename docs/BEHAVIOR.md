@@ -314,22 +314,33 @@ Links to other sites never involve the browser (`RedditThroughTheBrowser.test_ot
 
 ## Large downloads
 
-When a link holds more items than the limit in Settings (10 unless changed), UMDL stops before downloading and asks.
+When a link holds more items than the limit in Settings (10 unless changed), UMDL counts the whole link, stops before downloading and asks. The question says what the link holds (`LargeDownloads.test_the_question_says_what_the_link_holds`, `LargeDownloads.test_a_gallery_is_counted_in_full_and_described`):
 
-> *Title of the playlist or profile*
+> A long story
 >
-> 37 items
+> 39 items
+> 34 photos, 2 GIFs, 3 videos
+> e621 pool
 
-When the site does not say how many, the text is "10+ items" (`LargeDownloads.test_unknown_size_says_more_than`).
+| Line | From |
+|---|---|
+| Title | The pool, album, playlist or profile's name, when the site gives one |
+| Count | Every item at the link. Counting stops at 1000, shown as "1000+ items" (`LargeDownloads.test_past_a_thousand_the_count_stops`) |
+| Kinds | For galleries, how many photos, GIFs and videos. For a playlist, the channel |
+| Place | The site, and for galleries the kind of page |
 
 | Choice | Result | Test |
 |---|---|---|
-| ⬇️ All | Downloads every item | `LargeDownloads.test_download_all_first_only_and_cancel` |
-| ⬇️ First 10 | Downloads up to the limit. The number shown is the limit | `LargeDownloads.test_more_than_ten_items_asks_then_limits` |
-| ⬇️ First only | Downloads one | `LargeDownloads.test_download_all_first_only_and_cancel` |
-| Cancel | Stops. Nothing is downloaded | `LargeDownloads.test_download_all_first_only_and_cancel` |
+| ⬇️ All | Downloads every item | `LargeDownloads.test_all_and_first` |
+| 1️⃣ First | Downloads the first | `LargeDownloads.test_all_and_first` |
+| ✏️ Custom | Asks "Items, like 1-3, 5" and downloads those: numbers and ranges, separated by commas or spaces, in any order. Whatever the order typed, they are saved in the link's order | `LargeDownloads.test_custom_takes_numbers_and_ranges`, `LargeDownloads.test_a_custom_selection_from_a_gallery_arrives_in_the_links_order` |
+| Cancel | Stops. Nothing is downloaded | `LargeDownloads.test_the_question_says_what_the_link_holds` |
+
+A selection with no number in it gives [Download failed](#when-a-download-fails): No items in "*what was typed*". Use numbers and ranges: 1-3, 5 (`LargeDownloads.test_a_selection_that_names_nothing_is_explained`). Numbers past the end of the link are passed over.
 
 A link at or under the limit downloads without asking (`LargeDownloads.test_threshold_setting_is_respected`).
+
+**Order.** Items are saved in the order the link has them: a pool's pages, a playlist's videos, a gallery's pictures (`LargeDownloads.test_everything_arrives_in_the_links_order`). Both tools date each file by when it was uploaded; UMDL turns that off and goes by the order the tool worked in.
 
 ## When a download fails
 
@@ -550,7 +561,7 @@ A first run from the share sheet can therefore need several taps on **Allow** be
 
 The flow tests run the compiled shortcut, action by action, in `tests/shortcut_sim.py`, against the real helper script. yt-dlp, gallery-dl, pip and curl are replaced by stand-ins in `tests/fakes`, so a test can stage an offline device, a failed install, a playlist of any size, a site with many versions of a video, or a site that returns an error. ffmpeg and ffprobe are the real ones, so repacking and conversion are actually carried out.
 
-That shows the logic is right. It cannot show how iOS behaves. Device tests have found sixteen things the tests had wrong or could not see, and each is now part of the simulator, so the old build fails in it the way it failed on the phone:
+That shows the logic is right. It cannot show how iOS behaves. Device tests have found seventeen things the tests had wrong or could not see, and each is now part of the simulator, so the old build fails in it the way it failed on the phone:
 
 | Found on a device | What it caused | Now |
 |---|---|---|
@@ -571,6 +582,7 @@ That shows the logic is right. It cannot show how iOS behaves. Device tests have
 | yt-dlp writes some warnings straight to the terminal (1.6.0) | "WARNING: Unknown codec" in the middle of the progress line | Captured into the log; `Saving.test_warnings_the_tool_writes_past_its_logger_stay_off_the_screen` |
 | Reddit answers every request for a post's data with its block page, from the tools and from a signed-in browser alike (1.7.0) | Five routes, all refused, and an error blaming the network | Reddit closed those pages for everyone in October 2026. One route is left and used: the post's page, opened in the browser; `RedditThroughTheBrowser`, `tests/test_reddit_js.py` |
 | iOS's share sheet gives Reddit links in the short `/s/` form, which yt-dlp's Reddit code does not recognise (1.7.0) | yt-dlp tried the link as an unknown site | The browser follows the short link as a visitor's would; `RedditLinks` in `tests/test_reddit_js.py` |
+| gallery-dl and yt-dlp set each file's date to its upload date (1.8.0, an e621 pool) | The helper put files in order by date, so a pool was saved out of order | Dating is turned off and the tool's own order is used; the stand-in tools now date files the same way; `LargeDownloads.test_everything_arrives_in_the_links_order` |
 
 Other checks on the shortcut as built: `Hygiene.test_every_action_in_the_shortcut_is_modelled`, `Hygiene.test_shortcut_metadata`, `Hygiene.test_unscripted_question_fails_loudly`.
 

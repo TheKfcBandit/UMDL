@@ -8,7 +8,7 @@
 
 UMDL is a free and open-source Shortcut. Downloads run on your own device with [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [gallery-dl](https://github.com/mikf/gallery-dl) inside the free [a-Shell](https://apps.apple.com/app/a-shell/id1473805438) app. Nothing you share is sent to a UMDL server, because there isn't one.
 
-> **Status: 1.8.0.** Confirmed on a device: setup, sign-in, private posts from Instagram and X, YouTube up to 4K60 HDR with the quality question, saving from a-Shell straight into Photos. New in 1.8 and not yet run on a device: Reddit, read from the post's page. [docs/BEHAVIOR.md](docs/BEHAVIOR.md) keeps the list. Please [report](https://github.com/TheKfcBandit/UMDL/issues) what you find.
+> **Status: 1.9.0.** Confirmed on a device: setup, sign-in, private posts from Instagram and X, YouTube up to 4K60 HDR with the quality question, saving from a-Shell straight into Photos. Not yet reported from a device: Reddit read from the post's page (1.8), and the new large-download question (1.9). [docs/BEHAVIOR.md](docs/BEHAVIOR.md) keeps the list. Please [report](https://github.com/TheKfcBandit/UMDL/issues) what you find.
 
 ## Install
 
@@ -27,7 +27,7 @@ In any app, tap **Share**, then **UMDL**. a-Shell opens, downloads, and saves to
 - **Videos** are saved at the highest resolution and frame rate available, or up to the limits you set. When the very best version would take a conversion and a smaller one would not, UMDL asks once which you want; a setting answers that for good.
 - **Saved items** are named by their title and dated the day you downloaded them.
 - **Posts with several photos or videos** are saved whole.
-- **Playlists, albums and profiles** with more than 10 items ask first: everything, the first 10, or just the first. You can change the number.
+- **Playlists, albums, pools and profiles** with more than 10 items ask first, showing the title, the full count and what is in it: **All**, **First**, or **Custom**, where "1-3, 5" picks items one, two, three and five. They are saved in the link's order. You can change the number.
 - **Audio and other files** Photos has no place for are kept in the Files app under *a-Shell › UMDL › Saved*. Everything goes there, untouched, if you set **Save to** to Files.
 - **An interrupted download** carries on. Each one works in *a-Shell › UMDL › Working*; share the link again, or choose **Resume**, and what was already downloaded is not downloaded twice.
 

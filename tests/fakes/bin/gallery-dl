@@ -40,16 +40,31 @@ if "api=oauth" in args and "refresh-token=" not in args:
 if scenario.get("api_fail") and "api=oauth" in args:
     sys.stderr.write("[fakegallery][error] AuthenticationError: " + scenario["api_fail"] + "\n")
     sys.exit(4)
-limit = count
+# Which items: "--range 1-3,5", as gallery-dl reads it.
+wanted = list(range(1, count + 1))
 if "--range" in args:
-    limit = min(count, int(args[args.index("--range") + 1].split("-")[-1]))
-if "--get-urls" in args:
-    for i in range(limit):
-        print("https://example.test/img%d.jpg" % i)
-        print("| https://mirror.test/img%d.jpg" % i)
+    wanted = []
+    for part in args[args.index("--range") + 1].split(","):
+        first, _, last = part.partition("-")
+        wanted += [n for n in range(int(first), int(last or first) + 1) if n <= count and n not in wanted]
+names = scenario.get("names") or ["pic %d.jpg" % i for i in range(count)]
+if "--dump-json" in args:
+    # One JSON array: [2, about the place], then [3, file address, about the file].
+    about = dict({"category": "fakegallery", "subcategory": "pool"}, **(scenario.get("about") or {}))
+    listing = [[2, about]]
+    for n in wanted:
+        name = names[(n - 1) % len(names)]
+        listing.append([3, "https://example.test/" + name.replace(" ", "_"),
+                        dict(about, num=n, extension=name.rsplit(".", 1)[-1])])
+    print(json.dumps(listing, indent=2))
     sys.exit(0)
 folder = args[args.index("--directory") + 1]
-for i in range(limit):
-    target = os.path.join(folder, "pic %d.jpg" % i)
+for position, n in enumerate(wanted):
+    name = names[(n - 1) % len(names)] if scenario.get("names") else "pic %d.jpg" % (n - 1)
+    target = os.path.join(folder, name)
     shutil.copy(sample, target)
+    if "--no-mtime" not in args or scenario.get("upload_dates"):
+        # As a server reports it: when the file was uploaded, which is not the link's order.
+        when = 1600000000 + ((n * 7919) % 1000) * 3600
+        os.utime(target, (when, when))
     print(target)

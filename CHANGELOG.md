@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.9.0
+
+Large downloads. Install the new shortcut; it brings its helper with it.
+
+- **The question says what is there.** The whole link is counted, not just up to the limit: title, "39 items", "34 photos, 2 GIFs, 3 videos", "e621 pool". Past a thousand it reads "1000+ items".
+- **All, First, Custom.** Custom takes numbers and ranges: "1-3, 5" downloads items one, two, three and five. "First 10" is gone.
+- **Saved in the link's order.** A pool, gallery or playlist used to be sorted by each file's date, and the tools date files by upload. They no longer do, and UMDL follows the order the tool worked in.
+
+
 ## 1.8.0
 
 Reddit again, and fewer words. Install the new shortcut; it brings its helper with it.

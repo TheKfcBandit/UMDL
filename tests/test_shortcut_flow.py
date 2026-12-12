@@ -505,10 +505,11 @@ class RedditThroughTheBrowser(Flow):
         w = self.world
         w.install(CONFIG)
         w.set_scenario(self.reddit({"page": reddit_pages.gallery(12)}))
-        w.script(("menu", "First 10"))
+        w.script(("menu", "Custom"), ("ask", "2-3"))
         w.share(self.SHARE)
-        self.assertEqual(w.seen("menu")[0][1], "Holiday photos\n\n12 items")
-        self.assertEqual(len(w.photos), 10)
+        self.assertEqual(w.seen("menu")[0][1], "Holiday photos\n\n12 items\n12 photos\nReddit")
+        self.assertEqual(w.direct_links()[-1], ["https://i.redd.it/img01.jpg", "https://i.redd.it/img02.jpg"])
+        self.assertEqual(len(w.photos), 2)
 
     def test_the_page_is_waited_for_while_reddit_checks_the_browser(self):
         w = self.world
@@ -888,37 +889,86 @@ class LargeDownloads(Flow):
     def big_playlist(self):
         files = [["v%d.mp4" % i, self.clip, "Video %d" % i] for i in range(12)]
         return {"ytdlp": {"raw": {"_type": "playlist", "title": "Mix", "playlist_count": 37,
-                                  "entries": []}, "files": files},
+                                  "channel": "Some channel", "entries": []}, "files": files},
                 "gallery": {"found": False}}
 
-    def test_more_than_ten_items_asks_then_limits(self):
+    def test_the_question_says_what_the_link_holds(self):
         w = self.world
         w.install(CONFIG)
         w.set_scenario(self.big_playlist())
-        w.script(("menu", "First 10"))
+        w.script(("menu", "Cancel"))
         w.share("https://video.test/playlist/1")
         menu = w.seen("menu")[0]
-        self.assertEqual(menu[1], "Mix\n\n37 items")
-        self.assertEqual(menu[2], ["⬇️ All", "⬇️ First 10",
-                                   "⬇️ First only", "Cancel"])
-        self.assertEqual([(c, p["mode"], p["limit"]) for c, p in w.helper_runs],
-                         [("run", "auto", ""), ("run", "limit", "10")])
-        self.assertEqual(len(w.photos), 10)
-        self.assertEqual(self.notifications(w)[0], ("Mix", "10 saved to Clips."))
+        self.assertEqual(menu[1], "Mix\n\n37 items\nSome channel\nvideo.test")
+        self.assertEqual(menu[2], ["⬇️ All", "1️⃣ First", "✏️ Custom", "Cancel"])
+        self.assertEqual((len(w.helper_runs), w.photos), (1, []))
 
-    def test_download_all_first_only_and_cancel(self):
-        for choice, mode, saved in (("All", "all", 12),
-                                    ("First only", "first", 1),
-                                    ("Cancel", None, 0)):
+    def test_all_and_first(self):
+        for choice, sent, saved in (("All", ("all", ""), 12), ("First", ("pick", "1"), 1)):
             w = self.new_world()
             w.install(CONFIG)
             w.set_scenario(self.big_playlist())
             w.script(("menu", choice))
             w.share("https://video.test/playlist/1")
+            self.assertEqual([(p["mode"], p["items"]) for _, p in w.helper_runs], [("auto", ""), sent], choice)
             self.assertEqual(len(w.photos), saved, choice)
-            self.assertEqual(len(w.helper_runs), 2 if mode else 1, choice)
-            if mode:
-                self.assertEqual(w.helper_runs[1][1]["mode"], mode)
+
+    def test_custom_takes_numbers_and_ranges(self):
+        w = self.world
+        w.install(CONFIG)
+        w.set_scenario(self.big_playlist())
+        w.script(("menu", "Custom"), ("ask", "1-3, 5"))
+        w.share("https://video.test/playlist/1")
+        self.assertEqual(w.seen("ask")[0][1], "Items, like 1-3, 5")
+        self.assertEqual(w.recorded_options()[-1]["playlist_items"], "1-3,5")
+        self.assertEqual([name for name, _, _ in w.photos],
+                         ["Video 0.mp4", "Video 1.mp4", "Video 2.mp4", "Video 4.mp4"])
+        self.assertEqual(self.notifications(w)[0], ("Mix", "4 saved to Clips."))
+
+    def test_a_selection_that_names_nothing_is_explained(self):
+        w = self.world
+        w.install(CONFIG)
+        w.set_scenario(self.big_playlist())
+        w.script(("menu", "Custom"), ("ask", "the good ones"), ("menu", "Cancel"))
+        w.share("https://video.test/playlist/1")
+        self.assertIn('No items in "the good ones". Use numbers and ranges: 1-3, 5', w.seen("menu")[1][1])
+        self.assertEqual(w.photos, [])
+
+    def test_a_gallery_is_counted_in_full_and_described(self):
+        w = self.world
+        w.install(CONFIG)
+        names = ["p%02d.jpg" % i for i in range(34)] + ["a.gif", "b.gif"] + ["c.webm", "d.mp4", "e.mp4"]
+        w.set_scenario({"ytdlp": {"suitable": False},
+                        "gallery": {"found": True, "count": 39, "names": names, "sample": self.jpg,
+                                    "about": {"category": "e621", "pool": {"name": "A long story"}}}})
+        w.script(("menu", "Cancel"))
+        w.share("https://e621.net/pools/123")
+        self.assertEqual(w.seen("menu")[0][1], "A long story\n\n39 items\n34 photos, 2 GIFs, 3 videos\ne621 pool")
+
+    def test_a_custom_selection_from_a_gallery_arrives_in_the_links_order(self):
+        # The stand-in dates files as a server does, by upload. 1.8 sorted by that date.
+        w = self.world
+        w.install(CONFIG)
+        w.set_scenario({"ytdlp": {"suitable": False},
+                        "gallery": {"found": True, "count": 40, "sample": self.jpg, "upload_dates": True}})
+        w.script(("menu", "Custom"), ("ask", "7, 2-4,30"))
+        w.share("https://x.com/someone/media")
+        self.assertEqual([name for name, _, _ in w.photos],
+                         ["pic 1.jpg", "pic 2.jpg", "pic 3.jpg", "pic 6.jpg", "pic 29.jpg"])
+
+    def test_everything_arrives_in_the_links_order(self):
+        w = self.world
+        w.install(dict(CONFIG, threshold="50"))
+        w.set_scenario({"ytdlp": {"suitable": False},
+                        "gallery": {"found": True, "count": 12, "sample": self.jpg, "upload_dates": True}})
+        w.share("https://x.com/someone/media")
+        self.assertEqual([name for name, _, _ in w.photos], ["pic %d.jpg" % i for i in range(12)])
+        w2 = self.new_world()
+        w2.install(dict(CONFIG, threshold="50"))
+        w2.set_scenario(self.big_playlist())
+        w2.share("https://video.test/playlist/1")
+        self.assertEqual([name for name, _, _ in w2.photos], ["Video %d.mp4" % i for i in range(12)])
+        self.assertIs(w2.recorded_options()[-1]["updatetime"], False)
 
     def test_threshold_setting_is_respected(self):
         w = self.world
@@ -927,14 +977,14 @@ class LargeDownloads(Flow):
         w.share("https://video.test/playlist/1")  # 37 items, limit 50: no question
         self.assertEqual(len(w.photos), 12)
 
-    def test_unknown_size_says_more_than(self):
+    def test_past_a_thousand_the_count_stops(self):
         w = self.world
         w.install(CONFIG)
         w.set_scenario({"ytdlp": {"suitable": False},
-                        "gallery": {"found": True, "count": 40, "sample": self.jpg}})
+                        "gallery": {"found": True, "count": 1500, "sample": self.jpg}})
         w.script(("menu", "Cancel"))
         w.share("https://x.com/someone/media")
-        self.assertEqual(w.seen("menu")[0][1], "10+ items")
+        self.assertEqual(w.seen("menu")[0][1], "1000+ items\n1000 photos\nfakegallery pool")
 
 
 class Errors(Flow):
@@ -1024,7 +1074,7 @@ class Recovery(Flow):
         w.install(CONFIG)
         blob = base64.b64encode(json.dumps({
             "v": VERSION["shortcut"], "p": str(VERSION["protocol"]), "name": "UMDL", "url": VIDEO,
-            "mode": "limit", "limit": "3", "force_update": "", "cfg": CONFIG}).encode()).decode()
+            "mode": "pick", "items": "1-3", "force_update": "", "cfg": CONFIG}).encode()).decode()
         with open(os.path.join(w.workspace, "last.b64"), "w") as handle:
             handle.write(blob)
         w.set_scenario(self.one_video())
@@ -1039,7 +1089,7 @@ class Recovery(Flow):
         w = self.world
         w.install(CONFIG)
         request = {"v": VERSION["shortcut"], "p": str(VERSION["protocol"]), "name": "UMDL", "url": VIDEO,
-                   "mode": "auto", "limit": "", "force_update": "", "cfg": CONFIG}
+                   "mode": "auto", "items": "", "force_update": "", "cfg": CONFIG}
         with open(os.path.join(w.workspace, "last.b64"), "w") as handle:
             handle.write(base64.b64encode(json.dumps(request).encode()).decode())
         # What an interrupted run leaves in a-Shell > UMDL > Working: the file and its job.

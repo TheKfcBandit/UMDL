@@ -126,7 +126,7 @@ On an iPhone or iPad with a-Shell installed and UMDL not yet set up:
 - [ ] Share a post with several images from X or Instagram.
 - [ ] Share a Reddit post from the Reddit app: one with a photo, one with a gallery, one with a video. a-Shell shows "Reading post", the Reddit app does not open, and each is saved under the post's title. If one fails, **Copy log** shows where the browser was and what it saw.
 - [ ] Open Status and read the "Web view" line: whether a-Shell's browser decodes VP9 in hardware.
-- [ ] Share a playlist with more than 10 videos. The menu appears; **First 10** saves ten.
+- [ ] Share a playlist or pool with more than 10 items. The menu shows the title, the full count and what it holds. **Custom** with "1-3, 5" saves those four, in the link's order. Then **All**: the album shows them in the link's order.
 - [ ] Share an audio link (SoundCloud). The file appears in Files under a-Shell › UMDL › Saved.
 - [ ] Share a link to a page with nothing on it. The error menu appears; **Cancel** works.
 - [ ] Try every menu item and every setting, against [BEHAVIOR.md](BEHAVIOR.md).

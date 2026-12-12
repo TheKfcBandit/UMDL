@@ -329,6 +329,31 @@ class Quality(unittest.TestCase):
                          % (native, native))
 
 
+class Selections(unittest.TestCase):
+    def test_numbers_and_ranges_in_any_order(self):
+        cases = {"1-3, 5": "1-3,5", "5,1-3": "1-3,5", " 7 ": "7", "2,2,3,4-4": "2-4", "10–12": "10-12",
+                 "3 1 2": "1-3", "1-3;9": "1-3,9", "0, 4": "4", "5-2": "", "all": "", "": "", "1,x,3": "1,3"}
+        for typed, spec in cases.items():
+            self.assertEqual(umdl.items_spec(umdl.parse_items(typed)), spec, typed)
+
+    def test_what_a_link_holds_in_words(self):
+        self.assertEqual(umdl.kinds_line(["jpg", "png", "gif", "mp4", "zip"]), "2 photos, 1 GIF, 1 video, 1 other file")
+        self.assertEqual(umdl.kinds_line([]), "")
+
+    def test_a_gallerys_name_is_found_where_each_site_keeps_it(self):
+        listing = lambda about: json.dumps([[2, about], [3, "https://x.test/a.jpg", dict(about, extension="jpg")]])  # noqa: E731
+        for about, title in (({"pool": {"name": "Story"}}, "Story"), ({"album": {"title": "Trip"}}, "Trip"),
+                             ({"title": "Post"}, "Post"), ({"user": {"name": "ann"}}, "ann"), ({}, "")):
+            self.assertEqual(umdl.gallery_listing(listing(dict(about, category="site", subcategory="pool"))),
+                             (["jpg"], title, "site pool"))
+        self.assertEqual(umdl.gallery_listing("not json"), ([], "", ""))
+
+    def test_the_tools_order_wins_over_the_files_dates(self):
+        files = ["/w/c.jpg", "/w/a.jpg", "/w/b.f137.mp4", "/w/stray.jpg"]
+        self.assertEqual(umdl.in_order(files, ["a.jpg", "b", "c.jpg", "a.jpg"]),
+                         ["/w/a.jpg", "/w/b.f137.mp4", "/w/c.jpg", "/w/stray.jpg"])
+
+
 class Labels(unittest.TestCase):
     def test_a_size_is_named_after_the_frame_it_fills(self):
         cases = {(3840, 2160): "2160p", (3840, 1920): "2160p", (3840, 1600): "2160p", (2160, 3840): "2160p",
@@ -811,7 +836,7 @@ class EndToEnd(Base):
         install_fake_gallery(False)
         code, (_, data) = self.run_helper("run", payload("https://video.test/playlist/1"))
         self.assertEqual(data["t"], "confirm")
-        self.assertEqual((data["n"], data["thr"], data["title"]), ("37", "10", "Mix"))
+        self.assertEqual((data["n"], data["text"]), ("37", "Mix\n\n37 items\nvideo.test"))
         self.assertEqual(self.library(), [])
 
     def test_playlist_with_limit(self):
@@ -822,7 +847,7 @@ class EndToEnd(Base):
         })
         install_fake_gallery(False)
         code, (_, data) = self.run_helper(
-            "run", payload("https://video.test/playlist/1", mode="limit", limit="10"))
+            "run", payload("https://video.test/playlist/1", mode="pick", items="1-10"))
         self.assertEqual((data["t"], data["msg"]), ("done", "2 saved to UMDL."))
         self.assertEqual(self.library(), [("UMDL", "One.mp4"), ("UMDL", "Two.mp4")])
         self.assertEqual(fake["opts"][-1]["playlist_items"], "1-10")
@@ -851,13 +876,14 @@ class EndToEnd(Base):
         install_fake_gallery(True)
         os.environ["FAKE_GALLERY_COUNT"] = "25"
         code, (_, data) = self.run_helper("run", payload("https://x.com/user/media"))
-        self.assertEqual((data["t"], data["n"], data["thr"]), ("confirm", "", "10"))
+        self.assertEqual((data["t"], data["n"]), ("confirm", "25"))
+        self.assertEqual(data["text"].split("\n")[:2], ["25 items", "25 photos"])
         self.setUp()
         install_fake_ytdlp({"raw": {"_type": "video", "id": "x"}})
         install_fake_gallery(True)
         os.environ["FAKE_GALLERY_COUNT"] = "25"
         code, (_, data) = self.run_helper(
-            "run", payload("https://x.com/user/media", mode="first"))
+            "run", payload("https://x.com/user/media", mode="pick", items="1"))
         self.assertEqual((data["t"], data["msg"]), ("done", "Saved to UMDL."))
 
     def test_error_reports_first_tool(self):

@@ -106,8 +106,8 @@ python umdl.py run <base64 JSON>
 | `p` | Protocol number |
 | `name` | The shortcut's name, used for the callback |
 | `url` | The link (or the shared text containing it) |
-| `mode` | `auto` (ask above the limit), `all`, `limit`, `first` |
-| `limit` | Item count for `mode: limit` |
+| `mode` | `auto` (ask above the limit), `all`, `pick` |
+| `items` | For `mode: pick`, the items wanted, as typed: `1` for First, or a selection such as `1-3, 5`. The helper reduces it to `1-3,5`, which yt-dlp (`playlist_items`) and gallery-dl (`--range`) both take |
 | `convert` | The answer to "Higher quality available": `yes`, `no`, or empty when it was not asked |
 | `force_update` | `1` to upgrade the tools before downloading |
 | `cfg` | The settings: `album`, `dest` (`photos`, `files`), `convert` (`ask`, `yes`, `no`), `threshold`, `after`, `res` (`best` or a height), `fps` (`best`, `60`, `30`). `SETTINGS` in the helper lists what each may hold; anything else counts as the first value |
@@ -125,7 +125,7 @@ Every callback includes `cfg`, echoed from the payload, so the shortcut does not
 | `t` | Other fields | The shortcut then |
 |---|---|---|
 | `done` | `title`; `msg`, the sentence to show; `open`, the link that shows where the download went (Photos, or the folder in Files); `upv` and `upurl` when a newer release exists | Notifies, and opens `open` if the setting says so |
-| `confirm` | `url`, `n` item count or empty when only "more than" is known, `thr`, `title` | Asks how much to download |
+| `confirm` | `url`; `text`, the lines to show: title, count, kinds, place; `n` | Shows `text` above All, First and Custom |
 | `choose` | `url`, `title`, `best` and `native`, the two sizes as text ("2160p60 HDR", "1080p60") | Asks **Higher quality available**, then runs the helper again with `convert` |
 | `error` | `kind`, `msg`, `url` | Explains and offers fixes |
 | `setup` | `ver` | Says that Ready |
@@ -220,6 +220,12 @@ The size in "Converting 2160p60 VP9 + Opus" comes from `tier()`, which names a p
 - Neither: yt-dlp's generic extractor, which looks for media in the page.
 
 The second tool runs only if the first produced nothing. If both fail, the first tool's error is the one shown.
+
+## Counting and order
+
+For a link with several items the helper first asks the tool what is there. yt-dlp's flat listing gives a playlist's count and channel. gallery-dl is run with `--dump-json --range 1-1001`, which prints what it would fetch as data: one entry for the place and one per file, each with the site's own description. `gallery_listing` takes the files' extensions from it, a title from wherever that site keeps one (`TITLE_KEYS`), and the site's name. Above the ask-first limit, `ask_how_much` turns that into the lines of the question and stops the job.
+
+Order comes from the tool, not from the files. gallery-dl prints each path as it finishes, and yt-dlp reports each file to a hook; `in_order` sorts the finished files by that. File dates are no guide, because both tools set a file's date from the server's `Last-Modified`, the upload date. That is switched off as well (`--no-mtime`, `updatetime: False`). It is why an e621 pool was saved out of order in 1.8.
 
 ## Reddit, read from its page
 

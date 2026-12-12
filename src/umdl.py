@@ -37,9 +37,9 @@ import time
 import traceback
 import urllib.parse
 
-HELPER_VERSION = "1.8.0"
+HELPER_VERSION = "1.9.0"
 # Bumped only when the payload/callback format changes incompatibly.
-PROTOCOL = 8
+PROTOCOL = 9
 
 REPO = "TheKfcBandit/UMDL"
 RAW_BASE = "https://raw.githubusercontent.com/%s/main" % REPO
@@ -401,13 +401,71 @@ class EngineError(Exception):
     """One download tool could not handle the link; the next one may."""
 
 
-class NeedConfirm(Exception):
-    """The link holds more items than the ask-first threshold."""
+# How far a link is counted before the count is given as "1000+".
+COUNT_CAP = 1000
+PHOTO_EXTS = ("jpg", "jpeg", "png", "webp", "avif", "heic", "bmp", "tiff")
+VIDEO_EXTS = ("mp4", "webm", "mov", "mkv", "m4v", "ts")
 
-    def __init__(self, count, title):
-        Exception.__init__(self, "confirmation needed")
-        self.count = count  # exact count, or None when only "more than" is known
-        self.title = title
+
+def plural(count, word):
+    return "%d %s%s" % (count, word, "" if count == 1 else "s")
+
+
+def kinds_line(extensions):
+    """"34 photos, 2 GIFs, 3 videos" for the files a link holds."""
+    photos = len([e for e in extensions if e in PHOTO_EXTS])
+    gifs = len([e for e in extensions if e == "gif"])
+    videos = len([e for e in extensions if e in VIDEO_EXTS])
+    other = len(extensions) - photos - gifs - videos
+    parts = [plural(n, word) for n, word in ((photos, "photo"), (gifs, "GIF"), (videos, "video"),
+                                              (other, "other file")) if n]
+    return ", ".join(parts)
+
+
+def ask_how_much(ctx, title, count, exact, *details):
+    """Stop with the question a large download asks: what the link holds,
+    for the shortcut to show above All, First and Custom."""
+    lines = [safe_title(title, "")[:60], ""] if title else []
+    lines.append("%d%s items" % (count, "" if exact else "+"))
+    lines += [str(d)[:60] for d in details if d]
+    raise Stop({"t": "confirm", "url": ctx["url"], "text": "\n".join(lines), "n": str(count)})
+
+
+def parse_items(text):
+    """A selection such as "1-3, 5" as the sorted item numbers it names.
+    Anything that is not a number or a range is passed over."""
+    picked = set()
+    for part in re.split(r"[,;\s]+", str(text or "").replace("–", "-")):
+        found = re.match(r"^(\d+)(?:-(\d+))?$", part)
+        if not found:
+            continue
+        first = int(found.group(1))
+        last = int(found.group(2) or first)
+        if 0 < first <= last and last - first < 10000:
+            picked.update(range(first, last + 1))
+    return sorted(picked)
+
+
+def items_spec(numbers):
+    """[1, 2, 3, 5] as "1-3,5", the form yt-dlp and gallery-dl both take."""
+    runs = []
+    for number in numbers:
+        if runs and number == runs[-1][1] + 1:
+            runs[-1][1] = number
+        else:
+            runs.append([number, number])
+    return ",".join(str(a) if a == b else "%d-%d" % (a, b) for a, b in runs)
+
+
+def in_order(files, names):
+    """Files in the order their names first came up in `names`, the order the
+    tool worked through the link. Their dates are no guide: both tools date a
+    file by when it was uploaded."""
+    place = {}
+    for name in names:
+        place.setdefault(name, len(place))
+    return sorted(files, key=lambda path: (place.get(title_key(path), place.get(os.path.basename(path), len(place))),
+                                           files.index(path)))
 
 
 def log(text):
@@ -1118,13 +1176,13 @@ def ytdlp_download(ctx):
         "logger": logger,
         "progress_hooks": [on_progress],
         "postprocessor_hooks": [on_post],
+        "updatetime": False,  # a file dated by its upload would sort out of playlist order
         "match_filter": skip_live,
     }
     if have_cookies():
         opts["cookiesfrombrowser"] = ("safari",)
 
     url = ctx["url"]
-    limit = ctx["limit"]
 
     def describe(exc):
         if logger.errors:
@@ -1164,12 +1222,14 @@ def ytdlp_download(ctx):
     if is_playlist:
         count = to_int(raw.get("playlist_count"), 0)
         if not count:
-            count, exact = count_entries(raw.get("entries"), ctx["threshold"] + 1)
+            count, exact = count_entries(raw.get("entries"), COUNT_CAP + 1)
+            count = min(count, COUNT_CAP)
     ui.done(title[:40] if title else "")
     ctx["title"] = ctx.get("title") or title
 
     if is_playlist and ctx["mode"] == "auto" and count > ctx["threshold"]:
-        raise NeedConfirm(count if exact else None, title)
+        ask_how_much(ctx, title, count, exact, raw.get("channel") or raw.get("uploader") or "",
+                     hostname(url))
 
     # One video: look at its versions. A list of many is not looked through;
     # each item there follows the format string.
@@ -1202,8 +1262,8 @@ def ytdlp_download(ctx):
     try:
         if is_playlist:
             run_opts = dict(opts, ignoreerrors="only_download")
-            if limit:
-                run_opts["playlist_items"] = "1-%d" % limit
+            if ctx["items"]:
+                run_opts["playlist_items"] = ctx["items"]
             with yt_dlp.YoutubeDL(run_opts) as ydl:
                 ydl.download([url])
         else:
@@ -1223,7 +1283,7 @@ def ytdlp_download(ctx):
         log("yt-dlp stopped early: %s" % exc)
     ui.stop_spinner()
     ctx["failed"] += len(logger.errors)
-    files = media_files(ctx["dir"], ytdlp=True)
+    files = in_order(media_files(ctx["dir"], ytdlp=True), list(titles))
     if not files:
         raise EngineError(describe("nothing to download"))
     ui.end_progress("Downloaded %d item%s" % (len(files), "" if len(files) == 1 else "s"))
@@ -1281,6 +1341,41 @@ def gallery_engine(ctx):
     return gallery_attempt(ctx, [])
 
 
+# Where gallery-dl's description of a link keeps its name, site by site.
+TITLE_KEYS = (("pool", "name"), ("album", "title"), ("album", "name"), ("gallery", "title"),
+              ("title",), ("search_tags",), ("user", "name"), ("username",), ("author", "name"))
+
+
+def gallery_listing(text):
+    """What "gallery-dl --dump-json" says a link holds:
+    ([each file's extension, in order], title, "e621 pool")."""
+    messages, rest, read = [], text.strip(), json.JSONDecoder()
+    while rest:  # one array for each address it was given
+        try:
+            more, end = read.raw_decode(rest)
+        except ValueError:
+            break
+        messages += more if isinstance(more, list) else []
+        rest = rest[end:].lstrip()
+    found, title, where = [], "", ""
+    for message in messages:
+        if not isinstance(message, list) or len(message) < 2 or not isinstance(message[-1], dict):
+            continue
+        about = message[-1]
+        if message[0] == 3:
+            ext = str(about.get("extension") or ext_of(urllib.parse.urlsplit(str(message[1])).path)).lower()
+            found.append(ext)
+        for keys in TITLE_KEYS if not title else ():
+            value = about
+            for key in keys:
+                value = value.get(key) if isinstance(value, dict) else None
+            if isinstance(value, str) and value.strip():
+                title = value.strip()
+                break
+        where = where or " ".join(str(about.get(k) or "") for k in ("category", "subcategory")).strip()
+    return found, title, where
+
+
 def gallery_attempt(ctx, extra, links=None):
     """One gallery-dl run. With `links`, those direct file links are fetched as
     they are: the caller has already counted and trimmed them."""
@@ -1299,24 +1394,24 @@ def gallery_attempt(ctx, extra, links=None):
     threshold = ctx["threshold"]
     if ctx["mode"] == "auto" and not links:
         ui.start("Reading link")
-        code, lines, err = gallery_run(
-            ["--get-urls", "--range", "1-%d" % (threshold + 1)] + common)
-        # Lines starting with "|" are alternate URLs for the same file.
-        found = [ln for ln in lines if not ln.startswith("|")]
+        code, lines, err = gallery_run(["--dump-json", "--range", "1-%d" % (COUNT_CAP + 1)] + common)
+        found, title, where = gallery_listing("\n".join(lines))
         if not found:
             ui.fail()
             remove(listing)
             log("gallery-dl could not read the link (exit %s)\n%s" % (code, err[-3000:]))
             raise EngineError(last_error(err, "nothing to download"))
-        ui.done("%d item%s" % (len(found), "" if len(found) == 1 else "s")
-                if len(found) <= threshold else "more than %d items" % threshold)
+        ui.done(plural(min(len(found), COUNT_CAP), "item") + ("+" if len(found) > COUNT_CAP else ""))
+        ctx["title"] = ctx.get("title") or title
         if len(found) > threshold:
             remove(listing)
-            raise NeedConfirm(None, "")
+            ask_how_much(ctx, title, min(len(found), COUNT_CAP), len(found) <= COUNT_CAP,
+                         kinds_line(found[:COUNT_CAP]), where)
 
-    args = ["--directory", ctx["dir"]] + common
-    if ctx["limit"] and not links:
-        args += ["--range", "1-%d" % ctx["limit"]]
+    # Files keep the time they arrive, not the time they were uploaded.
+    args = ["--directory", ctx["dir"], "--no-mtime"] + common
+    if ctx["items"] and not links:
+        args += ["--range", ctx["items"]]
     seen = {"n": 0}
 
     def on_line(line):
@@ -1328,7 +1423,8 @@ def gallery_attempt(ctx, extra, links=None):
     ui.stop_spinner()
     remove(listing)
     log("gallery-dl exit %s\n%s" % (code, err[-3000:]))
-    files = media_files(ctx["dir"])
+    # gallery-dl prints each file's path as it finishes: that is the link's order.
+    files = in_order(media_files(ctx["dir"]), [os.path.basename(ln.lstrip("# ")) for ln in lines])
     if not files:
         raise EngineError(last_error(err, "nothing to download"))
     ctx["failed"] += len([ln for ln in err.splitlines() if "[error]" in ln])
@@ -1551,9 +1647,12 @@ def reddit_web_engine(ctx):
     log("reddit post %s: %s" % (post.get("id"), kind))
     if kind == "files":
         if ctx["mode"] == "auto" and len(target) > ctx["threshold"]:
-            raise NeedConfirm(len(target), title)
-        if ctx["limit"]:
-            target = target[:ctx["limit"]]
+            ask_how_much(ctx, title, len(target), True,
+                         kinds_line([ext_of(link) for link in target]), "Reddit")
+        if ctx["items"]:
+            target = [target[n - 1] for n in parse_items(ctx["items"]) if n <= len(target)]
+            if not target:
+                raise EngineError("Nothing at those numbers.")
         files = gallery_attempt(ctx, [], links=target)
     else:
         there = dict(ctx, url=target, titles={}, title="")
@@ -2348,10 +2447,6 @@ def state_fetch(job, ctx):
             files = ENGINES[engine](ctx)
             if files:
                 break
-        except NeedConfirm as ask:
-            raise Stop({"t": "confirm", "url": url, "thr": str(ctx["threshold"]),
-                        "n": str(ask.count) if ask.count else "",
-                        "title": safe_title(ask.title, "")[:60]})
         except Stop:
             raise  # a tool has a question; the answer comes back as a new run
         except EngineError as exc:
@@ -2418,11 +2513,12 @@ def cmd_run(payload, blob):
     cfg = payload["cfg"]
     mode = str(payload.get("mode") or "auto")
     threshold = max(1, to_int(cfg.get("threshold"), 10))
-    limit = 0
-    if mode == "first":
-        limit = 1
-    elif mode == "limit":
-        limit = max(1, to_int(payload.get("limit"), threshold))
+    # "pick" names items by number: "1" for the first, or what was typed, like "1-3, 5".
+    items = items_spec(parse_items(payload.get("items"))) if mode == "pick" else ""
+    if mode == "pick" and not items:
+        return callback(payload, {"t": "error", "kind": "unknown", "url": url,
+                                  "msg": "No items in \"%s\". Use numbers and ranges: 1-3, 5"
+                                         % str(payload.get("items") or "")[:30]})
 
     os.makedirs(JOBS_DIR, exist_ok=True)
     name = job_id_for(url)
@@ -2431,7 +2527,7 @@ def cmd_run(payload, blob):
     os.makedirs(folder, exist_ok=True)
     job = load_job(folder, url)
     remove(LOG_FILE)
-    log("UMDL %s  %s  mode=%s" % (HELPER_VERSION, url, mode))
+    log("UMDL %s  %s  mode=%s%s" % (HELPER_VERSION, url, mode, " items=" + items if items else ""))
     with open(LAST_FILE, "w", encoding="utf-8") as handle:
         handle.write(blob.strip())
 
@@ -2455,7 +2551,7 @@ def cmd_run(payload, blob):
     quality = settings_from(cfg, str(payload.get("convert") or ""))
     log("settings: " + ", ".join("%s %s" % pair for pair in sorted(quality.items())))
     ctx = {
-        "url": url, "dir": folder, "mode": mode, "limit": limit, "threshold": threshold,
+        "url": url, "dir": folder, "mode": mode, "items": items, "threshold": threshold,
         "quality": quality, "album": str(cfg.get("album") or "Recents"),
         "titles": {}, "title": job["title"], "failed": job["failed"], "converted": job["converted"],
         "checkpoint": lambda: write_json(os.path.join(folder, "job.json"), job),

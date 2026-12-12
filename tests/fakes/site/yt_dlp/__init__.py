@@ -74,13 +74,21 @@ class YoutubeDL:
         files = self.scenario.get("files") or []
         items = self.opts.get("playlist_items")
         if items:
-            files = files[:int(items.split("-")[-1])]
+            # "1-3,5", as yt-dlp reads it
+            wanted = []
+            for part in items.split(","):
+                first, _, last = part.partition("-")
+                wanted += range(int(first), int(last or first) + 1)
+            files = [files[n - 1] for n in wanted if n <= len(files)]
         # Video and sound that are fetched apart are reported under their own
         # names ("abc.f401.mp4", "abc.f140.m4a"), never under the joined file's.
         parts = self.opts["format"].split("/")[0].split("+")
         for name, source, title in files:
             target = os.path.join(folder, name)
             shutil.copy(source, target)
+            if self.opts.get("updatetime", True):
+                when = 1600000000 + (sum(map(ord, name)) * 7919 % 1000) * 3600
+                os.utime(target, (when, when))
             stem, ext = os.path.splitext(target)
             reported = ["%s.f%s%s" % (stem, part, ext) for part in parts] if len(parts) > 1 else [target]
             for hook in self.opts["progress_hooks"]:

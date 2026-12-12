@@ -41,14 +41,14 @@
 
 // Keep in step with version.json. The protocol number only changes when the
 // payload or callback format does.
-@umdlVersion = "1.8.0"
-@protocol = "8"
+@umdlVersion = "1.9.0"
+@protocol = "9"
 
 @shared = "{ShortcutInput}"
 @link = ""
 @hasLink = "0"
 @runMode = "auto"
-@runLimit = ""
+@runItems = ""
 @runConvert = ""
 @forceUpdate = ""
 @toolCmd = "none"
@@ -120,26 +120,18 @@ if @shared beginsWith "UMDLCB:" {
             @updateLink = "{cb['upurl']}"
         }
 
+        // A large download: the helper has said what the link holds.
         if @cbType == "confirm" {
             @link = "{cb['url']}"
-            @confirmLimit = "{cb['thr']}"
-            @confirmPrompt = "{@confirmLimit}+ items"
-            @probe = "[{cb['n']}]"
-            if @probe != "[]" {
-                @confirmPrompt = "{cb['n']} items"
-            }
-            @probe = "[{cb['title']}]"
-            if @probe != "[]" {
-                @confirmPrompt = "{cb['title']}\n\n{@confirmPrompt}"
-            }
-            menu "{@confirmPrompt}" {
+            @runMode = "pick"
+            menu "{cb['text']}" {
                 item "⬇️ All":
                     @runMode = "all"
-                item "⬇️ First {@confirmLimit}":
-                    @runMode = "limit"
-                    @runLimit = @confirmLimit
-                item "⬇️ First only":
-                    @runMode = "first"
+                item "1️⃣ First":
+                    @runItems = "1"
+                item "✏️ Custom":
+                    const itemsTyped = prompt("Items, like 1-3, 5")
+                    @runItems = "{itemsTyped}"
                 item "Cancel":
                     stop()
             }
@@ -787,7 +779,7 @@ if @needsHelper == "1" {
     }
 }
 
-const payload = {"v": "{@umdlVersion}", "p": "{@protocol}", "name": "UMDL", "url": "{@link}", "mode": "{@runMode}", "limit": "{@runLimit}", "convert": "{@runConvert}", "force_update": "{@forceUpdate}", "cfg": {"album": "{@cfgAlbum}", "dest": "{@cfgDest}", "convert": "{@cfgConvert}", "threshold": "{@cfgThreshold}", "after": "{@cfgAfter}", "res": "{@cfgRes}", "fps": "{@cfgFps}"}}
+const payload = {"v": "{@umdlVersion}", "p": "{@protocol}", "name": "UMDL", "url": "{@link}", "mode": "{@runMode}", "items": "{@runItems}", "convert": "{@runConvert}", "force_update": "{@forceUpdate}", "cfg": {"album": "{@cfgAlbum}", "dest": "{@cfgDest}", "convert": "{@cfgConvert}", "threshold": "{@cfgThreshold}", "after": "{@cfgAfter}", "res": "{@cfgRes}", "fps": "{@cfgFps}"}}
 const payloadText = text("{payload}")
 const payloadBlob = base64Encode(payloadText, "None")
 @blob = "{payloadBlob}"

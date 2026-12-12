@@ -1,7 +1,7 @@
 {
-  "shortcut": "1.8.0",
-  "helper": "1.8.0",
-  "protocol": 8,
+  "shortcut": "1.9.0",
+  "helper": "1.9.0",
+  "protocol": 9,
   "url": "https://github.com/TheKfcBandit/UMDL/releases/latest",
-  "notes": "Reddit works again, read from the post's page. Shorter wording everywhere."
+  "notes": "Large downloads show the full count and take a custom selection. Galleries and playlists are saved in order."
 }
