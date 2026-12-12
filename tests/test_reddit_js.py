@@ -91,7 +91,7 @@ class RedditPage(unittest.TestCase):
         seen = self.look("<html><body>Checking your browser</body></html>", title="Reddit - Please wait",
                          words="Checking  your\nbrowser", state="interactive")
         self.assertEqual(seen, "AT https://www.reddit.com/r/me_irl/comments/1abcde/a_post/ | interactive | "
-                               "no answer yet | Reddit - Please wait | Checking your browser")
+                               "Reddit - Please wait | Checking your browser")
 
     def test_a_block_page_is_recognised_by_the_helper(self):
         seen = self.look("<html></html>", title="Blocked",

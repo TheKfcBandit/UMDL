@@ -105,7 +105,7 @@ Other things worth knowing:
 ## Privacy and security
 
 - Links go from your device straight to the site being downloaded.
-- Nothing updates by itself. Setup downloads the helper script from this repository and yt-dlp and gallery-dl from PyPI. After that they change only when you choose **Update tools**, which upgrades the tools and fetches a newer helper script from this repository's `main` branch after checking that it compiles. If you would rather pin it, fork the repository and build from your fork.
+- The helper script and the download tools install and update themselves. Setup downloads the helper script from this repository and yt-dlp and gallery-dl from PyPI. Once a day UMDL upgrades the tools and checks this repository for a newer helper script, which it installs after checking that it compiles. That means code from this repository's `main` branch runs inside a-Shell on your device. If you would rather pin it, fork the repository and build from your fork.
 - UMDL collects no analytics and has no account.
 
 ## How it works

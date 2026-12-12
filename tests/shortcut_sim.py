@@ -250,9 +250,6 @@ class World:
         if tools:
             shutil.copytree(os.path.join(FAKES, "site"), os.path.join(self.home, "site-packages"),
                             dirs_exist_ok=True)
-        if tools:  # setup fetched everything, a while ago
-            with open(os.path.join(self.workspace, "state.json"), "w") as handle:
-                json.dump({"tools_checked": 1000000000}, handle)
         if config is not None:
             blob = base64.b64encode(json.dumps(config).encode()).decode()
             with open(os.path.join(self.workspace, "config.b64"), "w") as handle:

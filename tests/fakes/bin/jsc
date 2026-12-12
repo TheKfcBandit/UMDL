@@ -7,12 +7,9 @@ can be set, a history, and a document. What the document holds comes from the
     {"browser": {"page": "<shreddit-post ...>...</shreddit-post>"}}
                                        the page Reddit shows for the post
     {"browser": {"page": "...", "challenge": 3}}
-                                       Reddit answers with a checking page, which
-                                       loads the post after three looks
-    {"browser": {"page": "...", "lands": "https://www.reddit.com/r/x/comments/..."}}
-                                       where a share link leads
+                                       the same, after three looks at a checking page
     {"browser": {"blocked": true}}     Reddit's block page
-    {"browser": {"silent": true}}      Reddit never answers
+    {"browser": {"silent": true}}      the page never finishes loading
     {"browser": {"start": "https://..."}}   where the browser is to begin with
 With no "browser" entry there is no web view, and jsc prints nothing.
 
@@ -48,21 +45,12 @@ const {state, scenario} = JSON.parse(fs.readFileSync(statePath, "utf8"));
 const printed = [], visits = [];
 globalThis.window = globalThis;
 window.webkit = {messageHandlers: {aShell: {postMessage: function (text) { printed.push(String(text)); }}}};
-// What scripts left on the window lasts as long as the page does.
-for (const name of Object.keys(state.vars || {})) { globalThis[name] = state.vars[name]; }
-const BLOCK = "You've been blocked by network security. If you think you've been blocked by mistake, " +
-              "file a ticket below and we'll look into it.";
-const postOf = (html) => {
-  const from = html.indexOf("<shreddit-post"), to = html.indexOf("</shreddit-post>");
-  return from < 0 ? "" : html.slice(from, to < 0 ? undefined : to + 16);
-};
 const place = {
   get href() { return state.href; },
   set href(to) {
     state.history.push(state.href);
     state.href = new URL(String(to), state.href).href;
-    state.looks = 0; state.written = ""; state.vars = {};
-    for (const name of Object.keys(globalThis)) { if (name.startsWith("__umdl")) { delete globalThis[name]; } }
+    state.looks = 0;
     visits.push(state.href);
   },
   get hostname() { return new URL(state.href).hostname; },
@@ -72,45 +60,31 @@ const place = {
 Object.defineProperty(globalThis, "location", {get: () => place, set: (to) => { place.href = to; }});
 globalThis.history = {
   get length() { return state.history.length + 1; },
-  go(by) { for (; by < 0 && state.history.length; by++) { state.href = state.history.pop(); state.written = ""; } },
+  go(by) { for (; by < 0 && state.history.length; by++) { state.href = state.history.pop(); } },
   back() { this.go(-1); },
-  replaceState(data, title, to) { state.href = new URL(String(to), state.href).href; },
-};
-// Reddit's answer to a request for a post's page.
-globalThis.fetch = function (to, options) {
-  const address = new URL(String(to), state.href).href;
-  visits.push("asked " + address);
-  if (scenario.silent) { return new Promise(function () {}); }
-  let status = 200, text = String(scenario.page || "<html><body>Nothing here</body></html>");
-  if (scenario.blocked) { status = 403; text = "<html><title>Blocked</title><body>" + BLOCK + "</body></html>"; }
-  else if (scenario.challenge) { status = 403; text = "<html><title>Reddit - Please wait for verification</title><body><script>check()</script></body></html>"; }
-  return Promise.resolve({status: status, url: scenario.lands || address, text: () => Promise.resolve(text)});
 };
 const page = (readyState, title, words, post) => ({
   readyState, title, body: {innerText: words},
   querySelector: (what) => (what === "shreddit-post" && post ? {outerHTML: post} : null),
-  open() {}, close() {},
-  write(html) { state.written = String(html); state.looks = 0; },
 });
 Object.defineProperty(globalThis, "document", {get() {
   if (place.hostname !== "www.reddit.com") { return page("complete", "a-Shell", "", ""); }
-  if (!state.written) { return page("complete", "", "User-agent: *", ""); }
-  // A page put on show. A checking page runs its script and, after a while, loads the post.
+  if (place.pathname === "/robots.txt") { return page("complete", "", "User-agent: *", ""); }
   state.looks += 1;
-  if (state.written.indexOf(BLOCK) >= 0) { return page("complete", "Blocked", BLOCK, ""); }
-  if (state.written.indexOf("check()") >= 0) {
-    if ((scenario.challenge || 0) >= state.looks) { return page("complete", "Reddit - Please wait for verification", "", ""); }
-    return page("complete", "A post : r/somewhere", "Skip to main content", postOf(String(scenario.page || "")));
+  if (scenario.silent) { return page("loading", "", "", ""); }
+  if (scenario.blocked) {
+    return page("complete", "Blocked", "You've been blocked by network security. If you think " +
+                "you've been blocked by mistake, file a ticket below and we'll look into it.", "");
   }
-  return page("complete", "Reddit", "Nothing here", postOf(state.written));
+  if ((scenario.challenge || 0) >= state.looks) { return page("complete", "Reddit - Please wait for verification", "", ""); }
+  const html = String(scenario.page || "");
+  const from = html.indexOf("<shreddit-post");
+  const to = html.indexOf("</shreddit-post>");
+  return page("complete", "A post : r/somewhere", "Skip to main content",
+              from < 0 ? "" : html.slice(from, to < 0 ? undefined : to + 16));
 }});
 const value = (0, eval)(fs.readFileSync(scriptPath, "utf8"));
-setTimeout(function () {   // let promises settle, as they would between two jsc calls
-  state.vars = {};
-  for (const name of Object.keys(globalThis)) { if (name.startsWith("__umdl")) { state.vars[name] = globalThis[name]; } }
-  console.log(JSON.stringify({state, printed, visits, value: typeof value}));
-  process.exit(0);
-}, 20);
+console.log(JSON.stringify({state, printed, visits, value: typeof value}));
 """
 
 runner = os.path.join(home, ".fake-browser.js")

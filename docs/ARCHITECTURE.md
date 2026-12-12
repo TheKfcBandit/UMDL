@@ -237,11 +237,9 @@ So the helper makes a visit. a-Shell's `jsc` command runs JavaScript in the web 
 
 1. reads where the web view is and how deep its history is;
 2. if it is not on `www.reddit.com`, sets `location.href` to `https://www.reddit.com/robots.txt`, a page that runs nothing and that no app claims, and waits for it;
-3. runs `REDDIT_OPEN`: a `fetch()` of the post's page (`reddit_page()`: the path as shared, on `www.reddit.com`) with the site's cookies. If a `<shreddit-post>` is in the answer it is read on the spot. If not, the status is noted, the address bar is set to the post's with `history.replaceState`, and the answer is written into the document, so that a page that checks the browser can run its script and load the post itself;
-4. runs `REDDIT_LOOK` every half second for up to 40 seconds. It answers `OK` and a small JSON object once the post has been read or a `<shreddit-post>` element is on the page, and until then describes what is there (address, state, Reddit's status, title, first words). A block page or a failed request ends the wait at once;
+3. sets `location.href` to the post's page (`reddit_page()`: the path as shared, on `www.reddit.com`). From a page of the same site this is an ordinary link, which iOS leaves in the browser; opened from elsewhere it could start the Reddit app, as YouTube's did;
+4. runs `REDDIT_LOOK` every half second for up to 40 seconds. It answers `OK` and a small JSON object once a `<shreddit-post>` element is on the page, and until then describes the page (address, state, title, first words), which is what the log shows when a post never appears;
 5. goes back to where the web view was: `history.go(depth - history.length)`.
-
-Why not simply go to the post, as 1.8 did: a-Shell's web view cancels any navigation that is answered with a status of 400 or more (`decidePolicyFor navigationResponse` in its `SceneDelegate.swift`). Reddit's checking and block pages arrive with 403, so the web view stayed on `robots.txt` and the helper saw nothing to report. A frame is subject to the same rule. `fetch()` is not, and its answer can be shown.
 
 `umdlRead(html)` is given the post element as the browser writes it out and reads: `id`, `post-title`, `post-type` and `content-href` from the element's own attributes; a `v.redd.it/<id>` anywhere inside, which becomes `https://v.redd.it/<id>/DASHPlaylist.mpd`; and image names on `i.redd.it` or `preview.redd.it`, each rewritten to the original on `i.redd.it`. Only the post element is read, so avatars and pictures in comments are not picked up. The result is one of `video` (to yt-dlp), `files` (to gallery-dl as direct links), `link` (another site, through the normal order) or `none`.
 
@@ -284,11 +282,10 @@ The same hazard applies to any script UMDL itself runs in a-Shell's web view, wh
 
 ## Staying current
 
-- **Nothing updates by itself.** Upgrades happen when **Update tools** is chosen, in the menu or after a failed download.
-- **Tools**: yt-dlp and gallery-dl are installed with a-Shell's own pip, with no virtual environment. The shortcut runs pip in the a-Shell window whenever it has just downloaded the helper. The helper installs a tool that is missing, one package at a time so that one failure does not hold back the rest, and if pip reports a location Python is not searching, that folder is added and remembered. The first run after setup fetches the optional parts once. Update tools upgrades all of them.
+- **Tools**: yt-dlp and gallery-dl are installed with a-Shell's own pip, with no virtual environment. The shortcut runs pip in the a-Shell window whenever it has just downloaded the helper. The helper then checks for itself on every run: a missing tool is installed, one package at a time so that one failure does not hold back the rest, and if pip reports a location Python is not searching, that folder is added and remembered. Tools are upgraded once a day, and on demand.
 - **Helper, first copy**: downloaded by the shortcut, which records its own version next to it. A shortcut of another version downloads the helper again, so the two always match after an update.
-- **Helper**: Update tools also reads `version.json` from this repository. If `helper` is newer and `protocol` matches, it downloads the new `src/umdl.py`, checks that it compiles, and swaps it in for the next run.
-- **Shortcut**: once a day a download reads `version.json` and notes a newer `shortcut` version; the shortcut then offers the release page after the download. It installs nothing.
+- **Helper**: once a day the helper reads `version.json` from this repository. If `helper` is newer and `protocol` matches, it downloads the new `src/umdl.py`, checks that it compiles, and swaps it in for the next run.
+- **Shortcut**: the same check notes a newer `shortcut` version, and the shortcut offers the release page after the next download.
 
 Bump `protocol` only when the payload or callback changes incompatibly. A helper will not update itself across a protocol change, so an old shortcut keeps a helper it can talk to.
 

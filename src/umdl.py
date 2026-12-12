@@ -37,9 +37,9 @@ import time
 import traceback
 import urllib.parse
 
-HELPER_VERSION = "1.10.0"
+HELPER_VERSION = "1.9.0"
 # Bumped only when the payload/callback format changes incompatibly.
-PROTOCOL = 10
+PROTOCOL = 9
 
 REPO = "TheKfcBandit/UMDL"
 RAW_BASE = "https://raw.githubusercontent.com/%s/main" % REPO
@@ -126,8 +126,6 @@ def settings_from(cfg, answer=""):
         found[name] = value if value in allowed else allowed[0]
     if answer in ("yes", "no"):
         found["convert"] = answer
-    elif answer == "files":
-        found["dest"] = "files"  # this once: the best version, kept as downloaded
     return found
 
 
@@ -851,11 +849,9 @@ def missing_tools():
 
 
 def ensure_tools(state, force=False):
-    """Install the download tools if they are missing. They are upgraded only
-    when asked (`force`): Update tools in the menu, or "Update tools, retry"
-    after a failure. Nothing is upgraded on its own.
-
-    The first run after setup fetches the optional parts once.
+    """Install the download tools if they are missing, and upgrade them at
+    most once a day. Sites change often, so a stale extractor is the most
+    common cause of a failed download.
 
     Returns True when an upgrade ran. Raises InstallError when a required
     tool is missing and cannot be installed.
@@ -883,10 +879,9 @@ def ensure_tools(state, force=False):
         return True
     if os.environ.get("UMDL_SKIP_UPDATES"):
         return False
-    first = not state.get("tools_checked")  # setup: the optional parts have never been fetched
-    if not force and not first:
+    if not force and now - float(state.get("tools_checked", 0)) < DAY:
         return False
-    ui.start("Installing tools" if first and not force else "Updating tools")
+    ui.start("Updating tools")
     ok, _ = pip_install(list(REQUIRED_TOOLS) + OPTIONAL_TOOLS)
     if not ok:
         # One optional package failing should not stop the important ones.
@@ -895,7 +890,9 @@ def ensure_tools(state, force=False):
         state["tools_checked"] = now
         ui.done()
     else:
-        ui.fail("not updated")  # offline, or PyPI trouble: carry on with what is installed
+        # Offline or PyPI trouble: carry on with what is installed, retry in an hour.
+        state["tools_checked"] = now - DAY + 3600
+        ui.fail("skipped, will retry later")
     return ok
 
 
@@ -905,8 +902,7 @@ def fetch_text(url):
 
 
 def check_project_updates(state, shortcut_version, force=False):
-    """Once a day: note any newer shortcut release, to mention after a download.
-    The helper itself is replaced only when asked (`force`, from Update tools)."""
+    """Once a day: self-update this helper and note any newer shortcut release."""
     if os.environ.get("UMDL_SKIP_UPDATES"):
         return None
     now = time.time()
@@ -923,7 +919,7 @@ def check_project_updates(state, shortcut_version, force=False):
                 "notes": str(meta.get("notes") or "")[:300],
             }
             same_protocol = to_int(meta.get("protocol"), PROTOCOL) == PROTOCOL
-            if force and same_protocol and newer(meta.get("helper"), HELPER_VERSION):
+            if same_protocol and newer(meta.get("helper"), HELPER_VERSION):
                 self_update()
     latest = state.get("latest") or {}
     if latest.get("v") and newer(latest["v"], shortcut_version):
@@ -1498,35 +1494,13 @@ function umdlRead(html) {
 }
 """
 
-# Asks Reddit for the post's page, from a page of the site. If the post is in
-# the answer it is read there and then. If not, the answer is put on show in
-# the browser under the post's address: when it is one of Reddit's "checking
-# your browser" pages, its script can then run and load the post itself.
-# a-Shell's web view drops any page Reddit sends with an error status, so
-# simply going to the post would show nothing and say nothing.
-REDDIT_OPEN = """
-window.__umdlPage = "";
-fetch(%s, {credentials: "include",
-           headers: {"Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}})
-  .then(function (answer) { return answer.text().then(function (text) {
-    var from = text.indexOf("<shreddit-post"), to = text.indexOf("</shreddit-post>");
-    if (from >= 0) { window.__umdlPage = "OK " + umdlRead(text.slice(from, to < 0 ? text.length : to)); return; }
-    window.__umdlPage = "HTTP " + answer.status;
-    try { history.replaceState(null, "", answer.url); } catch (e) {}
-    document.open(); document.write(text); document.close();
-  }); })
-  .catch(function (e) { window.__umdlPage = "ERR " + e; });
-"""
-
-# What the browser has right now: "OK <json>" once the post has been read, and
-# until then "AT <address> | <state> | <Reddit's answer> | <title> | <first words>".
+# What the page shows right now: "OK <json>" once the post is on it, and until
+# then "AT <address> | <state> | <title> | <the first words on the page>".
 REDDIT_LOOK = """(function () {
-  if (String(window.__umdlPage || "").indexOf("OK ") === 0) { return window.__umdlPage; }
   var post = document.querySelector("shreddit-post");
   if (post) { return "OK " + umdlRead(post.outerHTML); }
   var words = document.body ? String(document.body.innerText || "").replace(/\\s+/g, " ").trim() : "";
-  return "AT " + location.href + " | " + document.readyState + " | " + (window.__umdlPage || "no answer yet") +
-         " | " + document.title + " | " + words.slice(0, 160);
+  return "AT " + location.href + " | " + document.readyState + " | " + document.title + " | " + words.slice(0, 120);
 })()"""
 
 BROWSER_WAIT = float(os.environ.get("UMDL_BROWSER_WAIT") or 40)
@@ -1603,7 +1577,7 @@ def browser_codecs():
 
 
 def reddit_post_from_browser(url):
-    """Read a Reddit post through a-Shell's browser."""
+    """Open a Reddit post in a-Shell's browser and read it off the page."""
     here = browser_js("where", 'location.href + " " + history.length')
     if not here:
         raise EngineError("a-Shell's browser did not answer")
@@ -1613,8 +1587,9 @@ def reddit_post_from_browser(url):
     seen = ""
     try:
         if urllib.parse.urlsplit(here).hostname != "www.reddit.com":
-            # A page of the site that runs nothing and belongs to no app: from
-            # there the post is asked for as the site itself would ask.
+            # First a page of the site that runs nothing and belongs to no app.
+            # From there the post is a link within one site, which iOS leaves
+            # in the browser; opened from elsewhere it could start the Reddit app.
             browser_js("go", '"going"', 'location.href = "https://www.reddit.com/robots.txt";')
             deadline = time.time() + BROWSER_WAIT / 2
             while time.time() < deadline:
@@ -1623,16 +1598,16 @@ def reddit_post_from_browser(url):
                     break
             else:
                 raise EngineError("a-Shell's browser could not open reddit.com")
-        browser_js("open", '"asking"', REDDIT_READ + REDDIT_OPEN % json.dumps(reddit_page(url)))
+        browser_js("open", '"opening"', "location.href = %s;" % json.dumps(reddit_page(url)))
         deadline = time.time() + BROWSER_WAIT
-        while time.time() < deadline and not seen.startswith("OK ") and not BLOCKED.search(seen) and " | ERR " not in seen:
+        while time.time() < deadline and not seen.startswith("OK "):
             time.sleep(step)
             seen = browser_js("look", REDDIT_LOOK, REDDIT_READ) or seen
     finally:
         # Back to where the browser was, however many pages Reddit put in between.
         browser_js("back", '"back"', "if (history.length > %d) { history.go(%d - history.length); }"
                    % (to_int(depth, 1), to_int(depth, 1)))
-    log("browser saw: " + (seen[:400] or "nothing"))
+    log("browser saw: " + (seen[:200] or "nothing"))
     if seen.startswith("OK "):
         try:
             post = json.loads(seen[3:])

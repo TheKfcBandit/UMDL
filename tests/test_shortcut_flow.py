@@ -45,7 +45,7 @@ DEFAULTS = dict(CONFIG, album="UMDL")
 VIDEO = "https://video.test/watch/abc"
 TOOLS = ["yt-dlp", "gallery-dl", "yt-dlp-ejs", "yt-dlp-apple-webkit-jsi"]
 # First run: the shortcut installs the two required tools in the a-Shell window,
-# then the helper fetches the optional parts, once.
+# then the helper's first daily check brings everything up to date.
 FIRST_RUN_PIP = ["yt-dlp gallery-dl", " ".join(TOOLS)]
 MAIN_MENU = ["Download", "Settings", "Sign in",
              "Status", "Update tools", "About"]
@@ -465,7 +465,7 @@ class RedditThroughTheBrowser(Flow):
         self.assertEqual(w.seen("menu") + w.seen("alert"), [])
         self.assertEqual(self.notifications(w), [("Holiday photos", "3 saved to Clips.")])
         # The browser went to Reddit, then to the post as a link within the site, and was put back.
-        self.assertEqual(w.browser_visits(), ["https://www.reddit.com/robots.txt", "asked " + self.SHARE])
+        self.assertEqual(w.browser_visits(), ["https://www.reddit.com/robots.txt", self.SHARE])
         self.assertEqual(w.browser_page(), self.HOME_PAGE)
         # The originals were fetched, not the resized previews, and nothing from the comments.
         self.assertEqual(w.direct_links(), [["https://i.redd.it/img00.jpg", "https://i.redd.it/img01.jpg",
@@ -479,7 +479,7 @@ class RedditThroughTheBrowser(Flow):
         w.set_scenario(self.reddit({"page": reddit_pages.IMAGE}))
         w.share("https://www.reddit.com/r/me_irl/comments/1abcde/a_picture/?utm_source=share")
         self.assertEqual(w.direct_links(), [["https://i.redd.it/qyvi7xrehmwh1.jpeg"]])
-        self.assertEqual(w.browser_visits()[-1], "asked https://www.reddit.com/r/me_irl/comments/1abcde/a_picture/")
+        self.assertEqual(w.browser_visits()[-1], "https://www.reddit.com/r/me_irl/comments/1abcde/a_picture/")
         self.assertEqual(self.notifications(w), [("A picture", "Saved to Clips.")])
 
     def test_video_post_goes_to_yt_dlp_with_its_manifest(self):
@@ -518,14 +518,6 @@ class RedditThroughTheBrowser(Flow):
         w.share(self.SHARE)
         self.assertEqual(len(w.photos), 1)
 
-    def test_what_reddit_answered_is_written_to_the_log(self):
-        w = self.world
-        w.install(CONFIG)
-        w.set_scenario(self.reddit({"blocked": True}))
-        w.script(("menu", "Cancel"))
-        w.share(self.SHARE)
-        self.assertIn("| HTTP 403 | Blocked | You've been blocked", WithVersions.log_of(w))
-
     def test_browser_is_returned_to_the_page_it_was_showing(self):
         for here, first_stop in (("https://www.instagram.com/accounts/login/", ["https://www.reddit.com/robots.txt"]),
                                  ("https://www.reddit.com/r/me_irl/", [])):     # already on Reddit: no detour
@@ -534,7 +526,7 @@ class RedditThroughTheBrowser(Flow):
             w.set_scenario(self.reddit({"page": reddit_pages.gallery(1), "start": here}))
             w.share(self.SHARE)
             self.assertEqual(len(w.photos), 1, here)
-            self.assertEqual(w.browser_visits(), first_stop + ["asked " + self.SHARE], here)
+            self.assertEqual(w.browser_visits(), first_stop + [self.SHARE], here)
             self.assertEqual(w.browser_page(), here)
 
     def test_a_block_is_reported_as_reddits_and_not_blamed_on_the_account(self):
@@ -674,7 +666,7 @@ class HigherQuality(WithVersions):
         w.share(VIDEO)
         _, prompt, items = w.seen("menu")[0][:3]
         self.assertEqual(prompt, "Higher quality available\n\nMy clip")
-        self.assertEqual(items, ["🎞️ 2160p60 · Converted", "⚡ 360p · Native", "📁 2160p60 · Files", "Cancel"])
+        self.assertEqual(items, ["🎞️ 2160p60 · Converted", "⚡ 360p · Native", "Cancel"])
         self.assertEqual([(c, p["convert"]) for c, p in w.helper_runs], [("run", ""), ("run", "yes")])
         self.assertEqual(w.recorded_options()[-1]["format"], "315+140/bv*+ba/b/ba")
         self.assertEqual(len(w.photos), 1)
@@ -691,20 +683,6 @@ class HigherQuality(WithVersions):
         self.assertTrue(w.recorded_options()[-1]["format"].startswith("18/bv*[vcodec~="))
         self.assertEqual(len(w.photos), 1)
         self.assertNotIn("converted", self.notifications(w)[0][1])
-
-    def test_files_keeps_the_best_version_as_downloaded_this_once(self):
-        w = self.world
-        w.install(CONFIG)
-        w.set_scenario(self.many_versions())
-        w.script(("menu", "Files"))
-        w.share(VIDEO)
-        self.assertEqual(w.helper_runs[-1][1]["convert"], "files")
-        self.assertEqual(w.recorded_options()[-1]["format"], "315+140/bv*+ba/b/ba")
-        self.assertEqual((w.photos, w.kept_files()), ([], ["My clip.mp4"]))
-        self.assertEqual(self.notifications(w), [("My clip", "Saved to Files.")])
-        self.assertNotIn("Converting", w.helper_output)
-        self.assertEqual(w.read_config()["dest"], CONFIG["dest"])   # the setting is untouched
-        self.assertEqual(len(w.seen("menu")), 1)
 
     def test_cancel_downloads_nothing(self):
         w = self.world
@@ -1063,20 +1041,7 @@ class Errors(Flow):
         w.script(("menu", "Update tools, retry"), ("menu", "Cancel"))
         w.share(VIDEO)
         self.assertEqual([p["force_update"] for _, p in w.helper_runs], ["", "1"])
-        self.assertEqual(w.pip_log(), [" ".join(TOOLS)])  # only when asked
-
-    def test_nothing_updates_by_itself(self):
-        w = self.world
-        w.install(CONFIG)                      # tools last updated years ago
-        w.set_scenario(self.one_video())
-        w.set_version_json(dict(VERSION, helper="9.9.9"))
-        helper = os.path.join(w.workspace, "umdl.py")
-        before = open(helper, encoding="utf-8").read()
-        w.share(VIDEO)
-        self.assertEqual(len(w.photos), 1)
-        self.assertEqual(w.pip_log(), [])
-        self.assertEqual(open(helper, encoding="utf-8").read(), before)
-        self.assertNotIn("helper updated", WithVersions.log_of(w))
+        self.assertEqual(w.pip_log(), [" ".join(TOOLS)] * 2)  # the daily check, then the forced one
 
     def test_sign_in_from_a_failed_download_opens_that_sites_sign_in_page(self):
         w = self.world
