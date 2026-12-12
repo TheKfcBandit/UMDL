@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Draw the menu icons embedded in the UMDL shortcut.
 
-Each icon is a tile in one of iOS's system colours, lit from above, with a
-white glyph in the manner of Apple's own symbols: one line weight, round
-ends, round corners. The glyphs are drawn here, not copied. Everything is
-drawn at 8x and scaled down for clean edges. Shortcuts crops contact photos
-to a circle, so every glyph stays inside the centre of the tile.
+Each icon is a glyph with no background, in the manner of the glyphs iOS
+offers for a shortcut's own icon: solid shapes, round ends, round corners.
+The glyphs are drawn here, not copied. Each has one of iOS's system colours,
+a little lighter at the top. Everything is drawn at 8x and scaled down for
+clean edges. Shortcuts crops contact photos to a circle, so every glyph
+stays inside it.
 
     python tools/make_icons.py            # writes assets/icons/*.png
 """
@@ -13,12 +14,12 @@ to a circle, so every glyph stays inside the centre of the tile.
 import math
 import os
 
-from PIL import Image, ImageChops, ImageDraw
+from PIL import Image, ImageDraw
 
 SIZE = 96
 SCALE = 8
 S = SIZE * SCALE
-W = 5.6          # the one line weight, in icon units
+W = 8.5          # the line weight of the glyphs that are lines, in icon units
 
 BLUE = (10, 132, 255)
 INDIGO = (94, 92, 230)
@@ -38,7 +39,7 @@ def u(value):
 
 
 class Glyph:
-    """A white shape built up on a mask; `ink=0` cuts out of it."""
+    """A shape built up on a mask; `ink=0` cuts out of it."""
 
     def __init__(self):
         self.mask = Image.new("L", (S, S), 0)
@@ -53,137 +54,145 @@ class Glyph:
         for x, y in points:   # round ends and round corners
             self.dot(x, y, width / 2, ink)
 
-    def arc(self, cx, cy, r, start, end, width=W):
+    def shape(self, points, soften=3.0, ink=255):
+        """A filled outline with its corners rounded off."""
+        self.draw.polygon([(u(x), u(y)) for x, y in points], fill=ink)
+        self.line(list(points) + [points[0]], soften, ink)
+
+    def slab(self, left, top, right, bottom, radius, ink=255):
+        self.draw.rounded_rectangle((u(left), u(top), u(right), u(bottom)), radius=u(radius), fill=ink)
+
+    def arc(self, cx, cy, r, start, end, width=W, ink=255):
         """An arc from `start` to `end` degrees, clockwise, with round ends."""
         steps = max(8, int(abs(end - start) / 3))
         self.line([(cx + r * math.cos(math.radians(start + (end - start) * i / steps)),
                     cy + r * math.sin(math.radians(start + (end - start) * i / steps)))
-                   for i in range(steps + 1)], width)
+                   for i in range(steps + 1)], width, ink)
 
-    def ring(self, cx, cy, r, width=W):
-        self.arc(cx, cy, r, 0, 360, width)
-
-    def box(self, left, top, right, bottom, radius, width=W):
-        """The outline of a rounded rectangle."""
-        self.draw.rounded_rectangle((u(left - width / 2), u(top - width / 2), u(right + width / 2), u(bottom + width / 2)),
-                                    radius=u(radius + width / 2), fill=255)
-        self.draw.rounded_rectangle((u(left + width / 2), u(top + width / 2), u(right - width / 2), u(bottom - width / 2)),
-                                    radius=u(max(0.5, radius - width / 2)), fill=0)
-
-    def head(self, tip, angle_deg, size=10, width=W):
+    def head(self, tip, angle_deg, size=14, width=W, ink=255):
         """An open arrowhead whose point sits at `tip`, pointing along angle_deg."""
         tx, ty = tip
         wings = []
-        for turn in (145, -145):
+        for turn in (140, -140):
             angle = math.radians(angle_deg + turn)
             wings.append((tx + size * math.cos(angle), ty + size * math.sin(angle)))
-        self.line([wings[0], tip, wings[1]], width)
+        self.line([wings[0], tip, wings[1]], width, ink)
 
-    def turning(self, cx, cy, r, start, end, head=9.5):
+    def turning(self, cx, cy, r, start, end, head=14, width=W):
         """An arc that ends in an arrowhead, as on a reload button."""
-        self.arc(cx, cy, r, start, end)
+        self.arc(cx, cy, r, start, end, width)
         tip = math.radians(end)
-        self.head((cx + r * math.cos(tip), cy + r * math.sin(tip)), end + 90 + 12, size=head)
+        self.head((cx + r * math.cos(tip), cy + r * math.sin(tip)), end + 90 + 14, head, width)
 
 
-def download(g):       # an arrow into a tray
-    g.line([(48, 24), (48, 56)])
-    g.head((48, 57), 90, size=12)
-    g.line([(29, 55), (29, 64), (35, 70), (61, 70), (67, 64), (67, 55)])
+DISC = 38        # the radius of the glyphs that are a solid disc
+
+
+def download(g):       # a disc with an arrow down cut out of it
+    g.dot(48, 48, DISC)
+    g.line([(48, 27), (48, 66)], 7.5, ink=0)
+    g.head((48, 68), 90, 16, 7.5, ink=0)
 
 
 def resume(g):         # once round, clockwise
-    g.turning(48, 49, 20, -40, 265)
+    g.turning(48, 51, 27, -40, 258)
 
 
 def update(g):         # two arrows chasing each other
-    g.turning(48, 48, 20, 200, 335, head=8.5)
-    g.turning(48, 48, 20, 20, 155, head=8.5)
+    g.turning(48, 48, 28, 205, 328, head=12.5)
+    g.turning(48, 48, 28, 25, 148, head=12.5)
 
 
 def gear(g):
-    teeth, outer, root = 8, 25.5, 19.5
+    teeth, outer, root = 8, 39, 30
     points = []
     for i in range(teeth):
         mid = 360.0 * i / teeth
         for angle, radius in ((-14, root), (-8.5, outer), (8.5, outer), (14, root)):
             a = math.radians(mid + angle)
             points.append((48 + radius * math.cos(a), 48 + radius * math.sin(a)))
-    g.draw.polygon([(u(x), u(y)) for x, y in points], fill=255)
-    g.line(points + points[:1], width=3)      # rounds the teeth
+    g.shape(points, 4)
     g.dot(48, 48, root + 0.5)
-    g.dot(48, 48, 12.8, ink=0)
-    g.dot(48, 48, 7.2)
-    g.dot(48, 48, 3.4, ink=0)
+    g.dot(48, 48, 19.5, ink=0)
+    g.dot(48, 48, 11.5)
+    g.dot(48, 48, 5, ink=0)
 
 
 def key(g):
-    g.ring(37, 59, 10.5)
-    g.line([(45, 51), (68, 28)])
-    g.line([(59, 37), (65.5, 43.5)])
-    g.line([(66, 30), (71, 35)])
+    g.dot(33, 63, 19)
+    g.dot(28, 68, 6, ink=0)
+    g.line([(44, 52), (77, 19)], 10)
+    g.line([(61, 35), (70, 44)], 8.5)
+    g.line([(72, 24), (79.5, 31.5)], 8.5)
 
 
-def info(g):
-    g.dot(48, 29.5, 4.6)
-    g.line([(42.5, 43), (48, 43), (48, 68)], width=6.4)
-    g.line([(41, 68), (55, 68)], width=6.4)
+def info(g):           # a disc with an i cut out of it
+    g.dot(48, 48, DISC)
+    g.dot(48, 28.5, 5.6, ink=0)
+    g.line([(42, 43), (48.5, 43), (48.5, 68)], 7.4, ink=0)
+    g.line([(40.5, 68), (56.5, 68)], 7.4, ink=0)
 
 
-def pulse(g):
-    g.line([(23, 50), (35, 50), (42, 32), (53, 67), (59, 50), (73, 50)])
+def pulse(g):          # a heartbeat cut out of a tile
+    g.slab(11, 13, 85, 83, 17)
+    g.line([(20, 50), (33, 50), (41, 30), (53, 68), (60, 50), (76, 50)], 6.6, ink=0)
 
 
 def album(g):          # a photo: sun and hills
-    g.box(26, 30, 70, 66, 8)
-    g.dot(38, 42, 3.6)
-    g.line([(29, 62), (41, 51), (48, 57), (56, 48), (67, 60)], width=4.6)
+    g.slab(9, 17, 87, 79, 14)
+    g.dot(31, 37, 7, ink=0)
+    g.line([(16, 68), (35, 50), (46, 60), (60, 44), (80, 64)], 6.2, ink=0)
 
 
 def corners(g):        # the four corners of a frame: picture size
     for sx, sy in ((1, 1), (-1, 1), (1, -1), (-1, -1)):
-        cx, cy = 48 - 20 * sx, 48 - 18 * sy
-        g.line([(cx, cy + 10 * sy), (cx, cy + 4 * sy), (cx + 4 * sx, cy), (cx + 11 * sx, cy)])
-    g.dot(48, 48, 4.2)
+        cx, cy = 48 - 31 * sx, 48 - 28 * sy
+        g.line([(cx, cy + 16 * sy), (cx, cy + 6 * sy), (cx + 6 * sx, cy), (cx + 18 * sx, cy)])
+    g.dot(48, 48, 7)
 
 
 def gauge(g):          # a dial and its needle: frames per second
-    g.arc(48, 52, 22, 150, 390)
-    g.line([(48, 52), (59, 38)])
-    g.dot(48, 52, 4.6)
+    g.dot(48, 48, DISC)
+    for mark in (180, 225, 270, 315, 360):
+        a = math.radians(mark)
+        g.dot(48 + 28 * math.cos(a), 54 + 28 * math.sin(a), 3.3, ink=0)
+    g.line([(48, 54), (62, 36)], 6.6, ink=0)
+    g.dot(48, 54, 8.5, ink=0)
+    g.dot(48, 54, 4)
 
 
 def stack(g):          # one card on top of two more
-    g.box(29, 44, 67, 69, 7)
-    g.line([(34, 35.5), (62, 35.5)])
-    g.line([(39, 27), (57, 27)])
+    g.slab(13, 39, 83, 85, 13)
+    g.line([(25, 27.5), (71, 27.5)], 8)
+    g.line([(35, 15), (61, 15)], 8)
 
 
 def swap(g):
-    g.line([(28, 38), (66, 38)])
-    g.head((68, 38), 0, size=10.5)
-    g.line([(30, 58), (68, 58)])
-    g.head((28, 58), 180, size=10.5)
+    g.line([(13, 34), (72, 34)])
+    g.head((79, 34), 0, 16)
+    g.line([(24, 63), (83, 63)])
+    g.head((17, 63), 180, 16)
 
 
 def bell(g):
-    g.draw.pieslice((u(33), u(28), u(63), u(62)), 180, 360, fill=255)
-    g.draw.polygon([(u(33), u(44)), (u(63), u(44)), (u(65.5), u(60)), (u(30.5), u(60))], fill=255)
-    g.line([(29, 62), (67, 62)], width=6.4)
-    g.dot(48, 26.5, 3.4)
-    g.arc(48, 66.5, 6.2, 25, 155, width=4.6)
+    g.draw.pieslice((u(24), u(14), u(72), u(70)), 180, 360, fill=255)
+    g.shape([(24, 41), (72, 41), (77, 66), (19, 66)], 2)
+    g.line([(17, 69), (79, 69)], 9.5)
+    g.dot(48, 12.5, 5.2)
+    g.arc(48, 76, 8.5, 25, 155, 7)
 
 
-def tick(g):
-    g.line([(30, 50), (42.5, 62), (67, 35)], width=6.6)
+def tick(g):           # a disc with a tick cut out of it
+    g.dot(48, 48, DISC)
+    g.line([(31, 50), (43, 62), (66, 36)], 8, ink=0)
 
 
 def trash(g):
-    g.line([(29, 35), (67, 35)])
-    g.line([(41, 34), (43, 27), (53, 27), (55, 34)], width=4.8)
-    g.line([(34, 37), (36.5, 66), (40, 70), (56, 70), (59.5, 66), (62, 37)])
-    for x in (43.5, 52.5):
-        g.line([(x, 45), (x, 60)], width=4.2)
+    g.line([(15, 27), (81, 27)], 9)
+    g.line([(37, 25), (40, 14), (56, 14), (59, 25)], 7)
+    g.shape([(22, 37), (74, 37), (70, 79), (63, 86), (33, 86), (26, 79)], 4)
+    for x in (40, 56):
+        g.line([(x, 49), (x, 73)], 5.4, ink=0)
 
 
 ICONS = {
@@ -205,10 +214,10 @@ ICONS = {
 }
 
 
-def tile(color):
+def shade(color):
     """The colour, a little lighter at the top and deeper at the bottom."""
-    top = tuple(min(255, round(c + (255 - c) * 0.20)) for c in color)
-    bottom = tuple(round(c * 0.90) for c in color)
+    top = tuple(min(255, round(c + (255 - c) * 0.22)) for c in color)
+    bottom = tuple(round(c * 0.92) for c in color)
     column = Image.new("RGB", (1, SIZE))
     for y in range(SIZE):
         t = y / (SIZE - 1.0)
@@ -219,12 +228,8 @@ def tile(color):
 def render(painter, color):
     glyph = Glyph()
     painter(glyph)
-    mask = glyph.mask.resize((SIZE, SIZE), Image.LANCZOS)
-    image = tile(color)
-    # A faint shadow under the glyph lifts it off the tile.
-    shadow = ImageChops.offset(mask, 0, 1).point(lambda v: v * 0.16)
-    image.paste((0, 0, 0), (0, 0), shadow)
-    image.paste((255, 255, 255), (0, 0), mask)
+    image = shade(color).convert("RGBA")
+    image.putalpha(glyph.mask.resize((SIZE, SIZE), Image.LANCZOS))
     return image
 
 
@@ -233,8 +238,7 @@ def main():
     out = os.path.join(root, "assets", "icons")
     os.makedirs(out, exist_ok=True)
     for name, (painter, color) in ICONS.items():
-        image = render(painter, color).quantize(colors=96, dither=Image.Dither.NONE)
-        image.save(os.path.join(out, name + ".png"))
+        render(painter, color).save(os.path.join(out, name + ".png"))
     print("wrote %d icons to %s" % (len(ICONS), out))
 
 

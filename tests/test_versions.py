@@ -35,8 +35,13 @@ class Versions(unittest.TestCase):
 
     def test_repository_is_named_consistently(self):
         repo = re.search(r'^REPO = "([^"]+)"', self.helper, flags=re.M).group(1)
-        self.assertIn("raw.githubusercontent.com/%s/main/src/umdl.py" % repo, self.shortcut)
-        self.assertIn("raw.githubusercontent.com/%s/main/version.json" % repo, self.shortcut)
+        # Shortcut and helper fetch from one branch: the one version.json names.
+        branch = self.meta.get("branch", "main")
+        self.assertEqual(re.search(r'^BRANCH = "([^"]+)"', self.helper, flags=re.M).group(1), branch)
+        self.assertIn("raw.githubusercontent.com/%s/%s/src/umdl.py" % (repo, branch), self.shortcut)
+        self.assertIn("raw.githubusercontent.com/%s/%s/version.json" % (repo, branch), self.shortcut)
+        other = "v2" if branch == "main" else "main"
+        self.assertNotIn("%s/%s/" % (repo, other), self.shortcut)
         self.assertIn(repo, self.meta["url"])
 
 

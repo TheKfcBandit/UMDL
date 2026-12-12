@@ -41,7 +41,7 @@
 
 // Keep in step with version.json. The protocol number only changes when the
 // payload or callback format does.
-@umdlVersion = "1.10.0"
+@umdlVersion = "2.0.0"
 @protocol = "10"
 
 @shared = "{ShortcutInput}"
@@ -487,7 +487,7 @@ if @needsMenu == "1" {
         menu "UMDL {@umdlVersion}\n\nFree and open source.\nBuilt on yt-dlp, gallery-dl and a-Shell." {
             item "🔄 Check for updates":
                 const latestRaw = rawAction("AsheKube.app.a-Shell.ExecuteCommandIntent", {
-                    "command": "curl -fsL --max-time 10 https://raw.githubusercontent.com/TheKfcBandit/UMDL/main/version.json",
+                    "command": "curl -fsL --max-time 10 https://raw.githubusercontent.com/TheKfcBandit/UMDL/v2/version.json",
                     "openWindow": "close",
                     "keepGoing": true,
                     "ShowWhenRun": false
@@ -770,7 +770,7 @@ if @needsHelper == "1" {
     // Downloaded without opening a-Shell when possible.
     // "env" is the virtual environment version 1.0 used; it is no longer needed.
     const helperFetch = rawAction("AsheKube.app.a-Shell.ExecuteCommandIntent", {
-        "command": "dash -c 'W=\"$HOME/Documents/UMDL\"; mkdir -p $W; rm -rf $W/env $W/umdl.new; curl -fsL --max-time 60 https://raw.githubusercontent.com/TheKfcBandit/UMDL/main/src/umdl.py -o $W/umdl.new && mv -f $W/umdl.new $W/umdl.py && echo {@umdlVersion} > $W/helper.for; if [ -f $W/umdl.py ] && [ -f $W/helper.for ]; then echo \"FOR:$(cat $W/helper.for):END\"; fi; echo DONE'",
+        "command": "dash -c 'W=\"$HOME/Documents/UMDL\"; mkdir -p $W; rm -rf $W/env $W/umdl.new; curl -fsL --max-time 60 https://raw.githubusercontent.com/TheKfcBandit/UMDL/v2/src/umdl.py -o $W/umdl.new && mv -f $W/umdl.new $W/umdl.py && echo {@umdlVersion} > $W/helper.for; if [ -f $W/umdl.py ] && [ -f $W/helper.for ]; then echo \"FOR:$(cat $W/helper.for):END\"; fi; echo DONE'",
         "openWindow": "close",
         "keepGoing": true,
         "ShowWhenRun": false
@@ -801,7 +801,7 @@ if @needsHelper == "1" {
 }
 if @fetchInApp == "1" {
     // If the download fails here too, the shortcut is reopened to report it (section 1).
-    @appCommand = "mkdir -p $HOME/Documents/UMDL\ncd $HOME/Documents/UMDL\nrm -rf env umdl.py helper.for\ncurl -fsL --max-time 60 https://raw.githubusercontent.com/TheKfcBandit/UMDL/main/src/umdl.py -o umdl.py\ndash -c 'if [ -s umdl.py ]; then echo {@umdlVersion} > helper.for; else open \"shortcuts://run-shortcut?name=UMDL&input=text&text=UMDL-HELPER-MISSING\"; fi'\npip install -q --disable-pip-version-check --upgrade yt-dlp gallery-dl\npython umdl.py {@toolCmd} {@blob}\nclear && cd"
+    @appCommand = "mkdir -p $HOME/Documents/UMDL\ncd $HOME/Documents/UMDL\nrm -rf env umdl.py helper.for\ncurl -fsL --max-time 60 https://raw.githubusercontent.com/TheKfcBandit/UMDL/v2/src/umdl.py -o umdl.py\ndash -c 'if [ -s umdl.py ]; then echo {@umdlVersion} > helper.for; else open \"shortcuts://run-shortcut?name=UMDL&input=text&text=UMDL-HELPER-MISSING\"; fi'\npip install -q --disable-pip-version-check --upgrade yt-dlp gallery-dl\npython umdl.py {@toolCmd} {@blob}\nclear && cd"
 }
 
 openApp("AsheKube.app.a-Shell")

@@ -1,7 +1,8 @@
 {
-  "shortcut": "1.10.0",
-  "helper": "1.10.0",
+  "shortcut": "2.0.0",
+  "helper": "2.0.0",
   "protocol": 10,
   "url": "https://github.com/TheKfcBandit/UMDL/releases/latest",
-  "notes": "Nothing updates by itself. Higher quality available can save to Files. New icons."
+  "notes": "In progress on the v2 branch. Nothing updates by itself; Files at the quality question; glyph icons.",
+  "branch": "v2"
 }

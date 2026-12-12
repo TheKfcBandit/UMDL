@@ -1,13 +1,13 @@
 # Changelog
 
-## 1.10.0
+## 2.0.0, in progress
 
-Install the new shortcut; it brings its helper with it.
+On the `v2` branch, not released. Builds from this branch fetch their helper from the branch. `main` stays at 1.9.0 until this is merged.
 
 - **Nothing updates by itself.** The daily upgrade of yt-dlp and gallery-dl before a download is gone, and the helper no longer replaces itself. Both happen only from **Update tools**, in the menu or after a failed download.
 - **Higher quality available** has a third choice, "2160p60 · Files": the best version, kept in Files as downloaded, this once.
 - **Reddit.** In 1.8 a-Shell's browser never left its starting page. a-Shell drops any page a site sends with an error status, which is how Reddit's checking and block pages arrive. UMDL now asks for the post's page instead of going to it, reads the post from the answer, and otherwise shows the answer in the browser so a checking page can run. The log records Reddit's status, title and first words. Not yet confirmed on a device.
-- **Icons** redrawn after Apple's symbols: one line weight, round ends, lit tiles. Resume and Update tools, and Done and When finished, no longer share a glyph.
+- **Icons** redrawn as coloured glyphs with no background, after the glyphs iOS offers for a shortcut's icon. Resume and Update tools, and Done and When finished, no longer share a glyph.
 
 ## 1.9.0
 

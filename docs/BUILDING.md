@@ -153,3 +153,9 @@ docs/                    requirements, architecture, behaviour, this file
 version.json             what installed copies check for updates
 CHANGELOG.md             what changed in each version
 ```
+
+## The v2 branch
+
+Work past 1.9.0 is on the branch `v2`; `main` is what installed shortcuts fetch their helper from, so it stays at the last finished version. CI builds `v2` on every push and never releases from it. A shortcut built from `v2` fetches its helper and `version.json` from `v2`.
+
+To merge when it is ready: set `BRANCH = "main"` in `src/umdl.py`, replace `/UMDL/v2/` with `/UMDL/main/` in `src/UMDL.cherri`, remove `"branch"` from `version.json`, run `make playground` and the tests (one of them checks the three agree), then merge `v2` into `main`.

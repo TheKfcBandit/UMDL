@@ -37,12 +37,14 @@ import time
 import traceback
 import urllib.parse
 
-HELPER_VERSION = "1.10.0"
+HELPER_VERSION = "2.0.0"
 # Bumped only when the payload/callback format changes incompatibly.
 PROTOCOL = 10
 
 REPO = "TheKfcBandit/UMDL"
-RAW_BASE = "https://raw.githubusercontent.com/%s/main" % REPO
+# The branch this helper and its shortcut are fetched from. "main" once v2 is merged.
+BRANCH = "v2"
+RAW_BASE = "https://raw.githubusercontent.com/%s/%s" % (REPO, BRANCH)
 RELEASES_URL = "https://github.com/%s/releases/latest" % REPO
 CALLBACK_PREFIX = "UMDLCB:"
 
