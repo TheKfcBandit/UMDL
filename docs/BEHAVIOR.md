@@ -167,24 +167,44 @@ YouTube is where this matters: above 1080p it offers only VP9 and AV1, and at 10
 
 ## Higher quality available
 
-When the best version would have to be converted for Photos and a smaller one would not, UMDL asks which is wanted, unless **Conversion** in Settings has already answered. a-Shell reads the link, Shortcuts asks, and a-Shell carries on without reading the link again.
+**Conversion** in Settings says what happens to a video Photos cannot play as it is. It has three values, and each is a whole policy:
+
+| Conversion | What is downloaded | A video Photos cannot play | Test |
+|---|---|---|---|
+| **Ask** | What you choose, when there is a choice | Every option is offered before anything is converted | below |
+| **Always** | The best there is | Converted at the best quality Photos plays, in software if need be, with no question | `HigherQuality.test_a_preference_in_settings_answers_in_advance`, `Saving.test_conversion_set_to_always_goes_straight_to_software` |
+| **Never** | The best there is | Kept in Files exactly as the site gave it. Nothing is ever converted | `HigherQuality.test_never_keeps_what_photos_cannot_take_in_files_as_downloaded` |
 
 ```mermaid
 flowchart TD
     R["Link read: the best version, and the best one Photos plays natively"] --> F{"Save to"}
     F -- "Files" --> B["Take the best. Nothing is converted for Files"]
-    F -- "Photos" --> N{"Does the best version need converting?"}
-    N -- "no" --> B
-    N -- "yes" --> A{"Is there a smaller one that does not?"}
-    A -- "no" --> B2["Take the best; it is converted"]
-    A -- "yes" --> P{"Conversion, in Settings"}
-    P -- "Always" --> B2
-    P -- "Never" --> S["Take the best one Photos plays"]
-    P -- "Ask" --> Q(["Higher quality available"])
-    Q -- "Converted" --> B2
-    Q -- "Native" --> S
-    Q -- "Files" --> K["Take the best and keep it in Files, this once. Nothing is converted"]
+    F -- "Photos" --> P{"Conversion"}
+    P -- "Always" --> T["Take the best"] --> O{"Does Photos take it?"}
+    P -- "Never" --> T2["Take the best"] --> O2{"Does Photos take it?"}
+    O -- "yes" --> D(["In Photos"])
+    O -- "no" --> C["Convert, hardware or software"] --> D
+    O2 -- "yes" --> D
+    O2 -- "no" --> K(["In Files, as downloaded"])
+    P -- "Ask" --> N{"Would the best need converting, with a smaller one that would not?"}
+    N -- "yes" --> Q(["Higher quality available"])
+    N -- "no" --> T3["Take the best"] --> O3{"Does Photos take it?"}
+    Q -- "Converted" --> T
+    Q -- "Native" --> S["Take the best one Photos plays"] --> D
+    Q -- "Files" --> K
+    O3 -- "yes" --> D
+    O3 -- "no" --> H{"Can the hardware convert it?"}
+    H -- "yes" --> Q2(["Conversion needed"])
+    H -- "no" --> Q3(["Hardware conversion unavailable"])
+    Q2 -- "Converted" --> C
+    Q2 -- "Files" --> K
+    Q3 -- "Software" --> C
+    Q3 -- "Files" --> K
 ```
+
+### Before the download
+
+When the best version would have to be converted and a smaller one would not, a-Shell reads the link, Shortcuts asks, and a-Shell carries on without reading the link again.
 
 > **Higher quality available**
 >
@@ -197,17 +217,33 @@ flowchart TD
 | 📁 2160p60 · Files | Downloads the best version and keeps it in Files as downloaded, this once. **Save to** is not changed | `HigherQuality.test_files_keeps_the_best_version_as_downloaded_this_once` |
 | Cancel | Nothing is downloaded | `HigherQuality.test_cancel_downloads_nothing` |
 
-The question explains nothing: the buttons say what there is to know. The two sizes are those of the video in question; "HDR" follows the size when that version is HDR.
+The question explains nothing: the buttons say what there is to know. The sizes are those of the video in question; "HDR" follows the size when that version is HDR.
+
+### After the download
+
+Photos is the judge of what it plays. When it refuses a video and the site had nothing smaller to offer, or the file came from a site where versions cannot be compared, UMDL asks before converting. The download is kept and not repeated.
+
+> **Conversion needed**
+>
+> *the title*
+
+| Choice | Result | Test |
+|---|---|---|
+| 🎞️ 2160p60 · Converted | Converted and saved to Photos | `HigherQuality.test_ask_asks_before_any_conversion` |
+| 📁 2160p60 · Files | Kept in Files unconverted | |
+| Cancel | Nothing more is done; **Resume** in the main menu asks again | |
+
+Where the hardware cannot convert the video, the question is [Hardware conversion unavailable](#hardware-conversion-unavailable) instead, which offers the same two ways.
 
 | Situation | Asked? | Test |
 |---|---|---|
 | **Conversion** is "Always" or "Never" | No. The setting is the answer | `HigherQuality.test_a_preference_in_settings_answers_in_advance` |
-| The best version needs no converting, or nothing the site has plays as it is | No. There is nothing to choose between | `HigherQuality.test_nothing_is_asked_when_there_is_no_choice` |
+| The best version needs no converting | No | `HigherQuality.test_nothing_is_asked_when_there_is_no_choice` |
 | **Save to** is Files | No | `ToFiles.test_the_best_version_is_kept_as_downloaded_and_nothing_is_asked` |
-| A playlist or a post with several videos | No. With "Never", each item is the best Photos plays; otherwise each is the best there is | `HigherQuality.test_a_list_of_many_follows_the_preference_and_never_asks` |
+| A playlist or a post with several videos | Not before the download: each item is the best there is. A video Photos then refuses is asked about once | `HigherQuality.test_a_list_of_many_follows_the_preference_and_never_asks` |
 | A "convert" setting left by a version before 1.5 | Yes. It meant something else and counts as not set | `Quality.test_settings_left_over_from_advanced_mode_are_ignored` |
 
-"Never" chooses between versions; it does not keep a video out of Photos. Where a site has only a format Photos cannot play, that is still converted.
+"Never" still lets a video be put in an MP4 wrapper when that is all Photos needs (H.264 or HEVC in another container); the picture and sound are untouched. Anything else stays as downloaded.
 
 ## Saving
 
@@ -253,7 +289,8 @@ Converting is fast when the device's chip both reads the source and writes the n
 | Conversion | When the hardware cannot convert a video, or tries and fails | Test |
 |---|---|---|
 | Ask | UMDL stops and asks, below. The download is kept and not repeated | `Saving.test_without_the_hardware_conversion_is_asked_about_first` |
-| Always, Never | Converted in software, with no question | `Saving.test_conversion_set_to_always_goes_straight_to_software` |
+| Always | Converted in software, with no question | `Saving.test_conversion_set_to_always_goes_straight_to_software` |
+| Never | Nothing is converted; the video is kept in Files | `HigherQuality.test_never_keeps_what_photos_cannot_take_in_files_as_downloaded` |
 
 > **Hardware conversion unavailable**
 >
@@ -265,7 +302,7 @@ Converting is fast when the device's chip both reads the source and writes the n
 | 📁 2160p60 · Files | Kept in Files unconverted | `Saving.test_files_at_that_question_keeps_the_video_unconverted` |
 | Cancel | Nothing more is done; **Resume** in the main menu asks again | |
 
-With Conversion on Ask this can follow [Higher quality available](#higher-quality-available) for the same video: the first question is which version to download, this one is how to convert it.
+This can follow [Higher quality available](#higher-quality-available) for the same video: the first question is which version to download, this one is how to convert it.
 
 The first save asks, once, to let a-Shell add to Photos. Saving to a named album needs fuller access than adding to the library; if only adding is allowed, files go to the library and the notification says "Saved to Photos."
 

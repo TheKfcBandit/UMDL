@@ -126,8 +126,8 @@ Every callback includes `cfg`, echoed from the payload, so the shortcut does not
 |---|---|---|
 | `done` | `title`; `msg`, the sentence to show; `open`, the link that shows where the download went (Photos, or the folder in Files); `upv` and `upurl` when a newer release exists | Notifies, and opens `open` if the setting says so |
 | `confirm` | `url`; `text`, the lines to show: title, count, kinds, place; `n` | Shows `text` above All, First and Custom |
-| `choose` | `url`, `title`, `best` and `native`, the two sizes as text ("2160p60 HDR", "1080p60") | Asks **Higher quality available**, then runs the helper again with `convert` |
-| `slow` | `url`, `title`, `what`, the size as text | Asks **Hardware conversion unavailable**, then runs the helper again with `soft` set to `yes` or `files`. Raised from the save state by `convert()` when Conversion is Ask and `hardware_converts()` says no, or the hardware pass has failed |
+| `choose` | `url`, `title`, `best` and `native`, the two sizes as text ("2160p60 HDR", "1080p60") | Asks **Higher quality available**, then runs the helper again with `convert` With `native` empty the question is **Conversion needed** (raised from the save state, after Photos has refused the file) and offers Converted and Files only |
+| `slow` | `url`, `title`, `what`, the size as text | Asks **Hardware conversion unavailable**, then runs the helper again with `soft` set to `yes`, or `convert` set to `files`. Raised from the save state by `convert()` when Conversion is Ask and `hardware_converts()` says no, or the hardware pass has failed |
 | `error` | `kind`, `msg`, `url` | Explains and offers fixes |
 | `setup` | `ver` | Says that Ready |
 | `info` | `title`, `msg` | Shows the message |

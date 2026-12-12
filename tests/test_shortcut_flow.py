@@ -715,25 +715,50 @@ class HigherQuality(WithVersions):
         self.assertEqual((len(w.helper_runs), w.photos, self.notifications(w)), (1, [], []))
 
     def test_a_preference_in_settings_answers_in_advance(self):
-        for convert, first in (("yes", "315+140/"), ("no", "18/")):
+        # Always and Never both take the best there is; they differ in what follows.
+        for convert in ("yes", "no"):
             w = self.new_world()
             w.install(dict(CONFIG, convert=convert))
             w.set_scenario(self.many_versions())
             w.share(VIDEO)
             self.assertEqual(w.seen("menu"), [], convert)
-            self.assertTrue(w.recorded_options()[-1]["format"].startswith(first), convert)
+            self.assertTrue(w.recorded_options()[-1]["format"].startswith("315+140/"), convert)
             self.assertEqual(len(w.photos), 1, convert)
 
+    def test_never_keeps_what_photos_cannot_take_in_files_as_downloaded(self):
+        w = self.world
+        w.install(dict(CONFIG, convert="no"))
+        w.set_scenario(self.old_clip())
+        w.share(VIDEO)
+        self.assertEqual(w.seen("menu"), [])
+        self.assertEqual((w.photos, w.kept_files()), ([], ["Old clip.webm"]))     # not even rewrapped
+        self.assertNotIn("Converting", w.helper_output)
+        self.assertEqual(self.notifications(w), [("Old clip", "Not saved to Photos.\n1 kept in Files.")])
+
+    def test_ask_asks_before_any_conversion(self):
+        # Nothing the site has plays in Photos, so there is no Native to offer.
+        w = self.world
+        w.install(CONFIG)
+        w.extra_env["UMDL_TEST_HARDWARE"] = "vp09,vp08"       # a chip that reads the clip
+        w.set_scenario(self.old_clip())
+        w.script(("menu", "Converted"))
+        w.share(VIDEO)
+        _, prompt, items = w.seen("menu")[0][:3]
+        self.assertEqual(prompt, "Conversion needed\n\nOld clip")
+        self.assertEqual([i.split(" · ")[-1] for i in items], ["Converted", "Files", "Cancel"])
+        self.assertEqual([p["convert"] for _, p in w.helper_runs], ["", "yes"])
+        self.assertEqual(len(w.seen("menu")), 1)
+        self.assertEqual([entry[1] for entry in w.library()], ["Old clip.mp4"])
+        self.assertIn("carrying on: 1 file already downloaded", self.log_of(w))
+
     def test_nothing_is_asked_when_there_is_no_choice(self):
-        # The best version needs no converting; or nothing the site has is playable as it is.
-        for scenario in (self.one_video(), self.old_clip()):
-            w = self.new_world()
-            w.install(CONFIG)
-            w.extra_env["UMDL_TEST_HARDWARE"] = "vp09,vp08"       # a chip that reads the clip
-            w.set_scenario(scenario)
-            w.share(VIDEO)
-            self.assertEqual(w.seen("menu"), [])
-            self.assertEqual(len(w.photos), 1)
+        # The best version needs no converting.
+        w = self.world
+        w.install(CONFIG)
+        w.set_scenario(self.one_video())
+        w.share(VIDEO)
+        self.assertEqual(w.seen("menu"), [])
+        self.assertEqual(len(w.photos), 1)
 
     def test_a_list_of_many_follows_the_preference_and_never_asks(self):
         w = self.world
@@ -743,7 +768,7 @@ class HigherQuality(WithVersions):
                     "gallery": {"found": False}}
         w.set_scenario(scenario)
         w.share(VIDEO)
-        self.assertTrue(w.recorded_options()[-1]["format"].startswith("bv*[vcodec~="))
+        self.assertEqual(w.recorded_options()[-1]["format"], "bv*+ba/b/ba")
         w2 = self.new_world()
         w2.install(CONFIG)
         w2.set_scenario(scenario)
@@ -858,11 +883,11 @@ class Saving(WithVersions):
         w.set_scenario(self.old_clip())
         w.script(("menu", "Files"))
         w.share(VIDEO)
-        self.assertEqual(w.helper_runs[-1][1]["soft"], "files")
+        self.assertEqual(w.helper_runs[-1][1]["convert"], "files")
         self.assertEqual(w.photos, [])
         self.assertEqual(len(w.kept_files()), 1)
         self.assertNotIn("Converting", w.helper_output)
-        self.assertEqual(self.notifications(w), [("Old clip", "Not saved to Photos.\n1 kept in Files.")])
+        self.assertEqual(self.notifications(w), [("Old clip", "Saved to Files.")])
 
     def test_conversion_set_to_always_goes_straight_to_software(self):
         w = self.world
@@ -874,8 +899,7 @@ class Saving(WithVersions):
 
     def test_a_file_photos_refuses_is_converted_and_saved(self):
         w = self.world
-        w.install(CONFIG)
-        w.extra_env["UMDL_TEST_HARDWARE"] = "vp09,vp08"       # a chip that reads the clip
+        w.install(dict(CONFIG, convert="yes"))
         w.set_scenario(self.old_clip())
         w.share(VIDEO)
         self.assertEqual([entry[1] for entry in w.library()], ["Old clip.mp4"])
@@ -897,8 +921,7 @@ class Saving(WithVersions):
         # 1.6 took a refusal of the file for a refusal of the album, and saved
         # the converted file to the library.
         w = self.world
-        w.install(CONFIG)
-        w.extra_env["UMDL_TEST_HARDWARE"] = "vp09,vp08"       # a chip that reads the clip
+        w.install(dict(CONFIG, convert="yes"))
         w.set_scenario(self.old_clip())
         w.share(VIDEO)
         self.assertEqual([(name, album) for name, album, _ in w.photos], [("Old clip.mp4", "Clips")])

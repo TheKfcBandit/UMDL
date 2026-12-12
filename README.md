@@ -63,8 +63,9 @@ Between versions of the same size and frame rate, UMDL takes the one that costs 
 > **Higher quality available**
 > 🎞️ 2160p60 · Converted
 > ⚡ 1080p60 · Native
+> 📁 2160p60 · Files
 
-Native is the best version Photos plays without converting. Settings › *Conversion* makes either answer the rule: **Always**, or **Never**.
+Native is the best version Photos plays without converting. Settings › *Conversion* sets a rule in place of the question: **Always** converts the best version for Photos; **Never** takes the best version and converts nothing, so what Photos cannot play is kept in Files as downloaded.
 
 How long does a conversion take? On an iPhone 15 Pro or later, less than the video runs: those chips read AV1, and UMDL takes AV1 for that reason. A two-minute 4K60 HDR video took 103 seconds on an iPhone 16 Pro Max. Videos YouTube has only in VP9, and older iPhones, are much slower, because iOS reserves its VP9 decoder for apps Apple has granted it to. Either way a conversion only moves while a-Shell is on screen.
 
@@ -97,7 +98,7 @@ Other things worth knowing:
 - **Is it set up properly?** Open **Status**. It shows the tool versions, whether GitHub can be reached, which sites are signed in, and the result of the last download. **Copy** puts all of it, and the log, on the clipboard.
 - **You are left in a-Shell, or you left it.** Keep a-Shell in the foreground while it works; iOS pauses it otherwise. Coming back to a-Shell lets it carry on. If iOS closed it meanwhile, share the same link again or choose **Resume**: the files already downloaded are in *a-Shell › UMDL › Working* and are used as they are.
 - **"Not saved to Photos."** The notification's last line says why, and the files are in the Files app under *a-Shell › UMDL › Saved*. If it says a-Shell is not allowed to add to Photos, allow it in the Settings app under a-Shell, Photos.
-- **A conversion is slow.** See [Quality](#quality). Settings › *Conversion* › **Never** avoids it; so does saving to Files.
+- **A conversion is slow.** See [Quality](#quality). Settings › *Conversion* › **Never** avoids it, with such videos kept in Files; so does saving to Files.
 - **"Setup incomplete."** The helper or the download tools could not be downloaded. The message says which, and why. Check the connection and run UMDL again; it continues from where it stopped.
 - **Items are in the library but not in the album.** Saving to an album needs fuller access to Photos than adding to the library. Allow it in the Settings app under a-Shell, Photos.
 - **Start over.** Settings › *Reset* › **Remove everything** removes UMDL's files, the download tools and every sign-in from a-Shell. It leaves anything else you keep in a-Shell alone; deleting the a-Shell app removes that too.

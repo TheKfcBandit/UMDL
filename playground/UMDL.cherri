@@ -42,7 +42,7 @@
 // Keep in step with version.json. The protocol number only changes when the
 // payload or callback format does.
 @umdlVersion = "2.0.0"
-@protocol = "11"
+@protocol = "12"
 
 @shared = "{ShortcutInput}"
 @link = ""
@@ -140,24 +140,42 @@ if @shared beginsWith "UMDLCB:" {
             }
         }
 
-        // The best version has to be converted for Photos, and a smaller one does not.
+        // Conversion is on Ask, and a video has to be converted for Photos. Where
+        // a smaller version would not, the helper names it and asks before downloading.
         if @cbType == "choose" {
             @link = "{cb['url']}"
-            @choosePrompt = "Higher quality available"
+            @chooseTitle = "Conversion needed"
+            @probe = "[{cb['native']}]"
+            if @probe != "[]" {
+                @chooseTitle = "Higher quality available"
+            }
+            @choosePrompt = @chooseTitle
             @probe = "[{cb['title']}]"
             if @probe != "[]" {
-                @choosePrompt = "{@choosePrompt}\n\n{cb['title']}"
+                @choosePrompt = "{@chooseTitle}\n\n{cb['title']}"
             }
-            menu "{@choosePrompt}" {
-                item "🎞️ {cb['best']} · Converted":
-                    @runConvert = "yes"
-                item "⚡ {cb['native']} · Native":
-                    @runConvert = "no"
-                item "📁 {cb['best']} · Files":
-                    // This once: the best version, kept as downloaded in Files.
-                    @runConvert = "files"
-                item "Cancel":
-                    stop()
+            @probe = "[{cb['native']}]"
+            if @probe != "[]" {
+                menu "{@choosePrompt}" {
+                    item "🎞️ {cb['best']} · Converted":
+                        @runConvert = "yes"
+                    item "⚡ {cb['native']} · Native":
+                        @runConvert = "no"
+                    item "📁 {cb['best']} · Files":
+                        // This once: the best version, kept as downloaded in Files.
+                        @runConvert = "files"
+                    item "Cancel":
+                        stop()
+                }
+            } else {
+                menu "{@choosePrompt}" {
+                    item "🎞️ {cb['best']} · Converted":
+                        @runConvert = "yes"
+                    item "📁 {cb['best']} · Files":
+                        @runConvert = "files"
+                    item "Cancel":
+                        stop()
+                }
             }
         }
 
@@ -173,7 +191,7 @@ if @shared beginsWith "UMDLCB:" {
                 item "🎞️ {cb['what']} · Software":
                     @runSoft = "yes"
                 item "📁 {cb['what']} · Files":
-                    @runSoft = "files"
+                    @runConvert = "files"
                 item "Cancel":
                     stop()
             }

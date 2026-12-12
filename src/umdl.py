@@ -39,7 +39,7 @@ import urllib.parse
 
 HELPER_VERSION = "2.0.0"
 # Bumped only when the payload/callback format changes incompatibly.
-PROTOCOL = 11
+PROTOCOL = 12
 
 REPO = "TheKfcBandit/UMDL"
 # The branch this helper and its shortcut are fetched from. "main" once v2 is merged.
@@ -126,6 +126,9 @@ def settings_from(cfg, answer=""):
     for name, allowed in SETTINGS.items():
         value = str(cfg.get(name) or "")
         found[name] = value if value in allowed else allowed[0]
+    # "Native" at the question: the best version Photos plays, this once. The
+    # setting Never is something else: the best there is, never converted.
+    found["native"] = answer == "no"
     if answer in ("yes", "no"):
         found["convert"] = answer
     elif answer == "files":
@@ -1204,7 +1207,7 @@ def ytdlp_download(ctx):
     to_photos = quality["dest"] == "photos"
     opts = {
         # "Never convert" is a rule for every item, so it is part of the format.
-        "format": ytdlp_format(quality, native_first=to_photos and quality["convert"] == "no"),
+        "format": ytdlp_format(quality, native_first=to_photos and quality["native"]),
         "format_sort": ytdlp_sort(quality),
         "merge_output_format": "mp4",
         "outtmpl": os.path.join(ctx["dir"], "%(id).64s.%(ext)s"),
@@ -1297,7 +1300,7 @@ def ytdlp_download(ctx):
             raise Stop({"t": "choose", "url": url, "title": safe_title(title, "")[:60],
                         "best": plan["name"], "native": plan["native_name"]})
         chosen = plan.get("take")
-        if to_photos and quality["convert"] == "no":
+        if to_photos and quality["native"]:
             chosen = plan.get("native") or chosen
         if chosen:
             log("version: %s (%s%s)" % (chosen, plan["name"] if chosen == plan["take"] else plan["native_name"],
@@ -2074,8 +2077,7 @@ def convert(path, info, notes, slow="go"):
     conversion is noted as "VP9 → HEVC". Returns the new path or None.
 
     `slow` is what to do when the hardware cannot do it, or has just failed:
-    "go" converts in software, "files" keeps the original, and "ask" stops
-    the job with the question."""
+    "go" converts in software, and "ask" stops the job with the question."""
     target = os.path.splitext(path)[0] + "_photos.mp4"
     audio_ok = info["a"] is None or info["a"] in PHOTOS_ACODECS
     tail = (["-c:a", "copy"] if audio_ok else ["-c:a", "aac", "-b:a", "256k"])
@@ -2449,16 +2451,27 @@ def place(ctx, item, library):
         ctx["checkpoint"]()  # an interrupted run carries on from this file
         return new_path
 
+    setting = (ctx.get("quality") or {}).get("convert", "yes")
     mislabelled = kind == "video" and info["v"] == "hevc" and info["tag"] != "hvc1"
-    if kind == "video" and (ext_of(path) not in PHOTOS_CONTAINERS or mislabelled):
+    # Never keeps a file exactly as the site gave it unless a new wrapper is
+    # all Photos needs.
+    rewrap = setting != "no" or (kind == "video" and info["v"] in ("h264", "hevc"))
+    if kind == "video" and rewrap and (ext_of(path) not in PHOTOS_CONTAINERS or mislabelled):
         path = now_at(repack(path, info) or path)  # the wrapper only; the picture is untouched
     try:
         library.add(path, named(path))
         return "saved"
     except Refused as no:
         log("Photos would not take %s as it is: %s" % (named(path), no))
-    if kind == "video":
-        converted = convert(path, info, ctx["converted"], ctx.get("slow", "go"))
+    if kind == "video" and setting == "no":
+        log("conversion: off, kept in Files")
+    elif kind == "video":
+        slow = ctx.get("slow", "go")
+        if setting == "ask" and slow == "ask" and hardware_converts(info):
+            # Ask means ask: nothing is converted before the owner has said so.
+            # Without the hardware, convert() asks the same thing its own way.
+            raise Stop({"t": "choose", "best": describe_size(info), "native": ""})
+        converted = convert(path, info, ctx["converted"], slow)
         if converted:
             path = now_at(converted)
             try:
@@ -2658,8 +2671,7 @@ def cmd_run(payload, blob):
     # Converting without the hardware is slow. With Conversion on Ask that is a
     # question, answered in `soft`; with any other setting it just goes ahead.
     soft = str(payload.get("soft") or "")
-    slow = ("go" if soft == "yes" else "files" if soft == "files"
-            else "ask" if settings_from(cfg)["convert"] == "ask" else "go")
+    slow = "ask" if soft != "yes" and settings_from(cfg)["convert"] == "ask" else "go"
     ctx = {
         "slow": slow,
         "url": url, "dir": folder, "mode": mode, "items": items, "threshold": threshold,

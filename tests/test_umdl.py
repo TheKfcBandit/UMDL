@@ -292,7 +292,7 @@ class Quality(unittest.TestCase):
     """Which version is downloaded: two limits and nothing else."""
 
     def test_settings_have_safe_defaults(self):
-        unset = {"res": "best", "fps": "best", "dest": "photos", "convert": "ask"}
+        unset = {"res": "best", "fps": "best", "dest": "photos", "convert": "ask", "native": False}
         self.assertEqual(umdl.settings_from({}), unset)
         self.assertEqual(umdl.settings_from(None), unset)
         self.assertEqual(umdl.settings_from({"res": "999", "fps": "24", "dest": "icloud"}), unset)
