@@ -41,8 +41,8 @@
 
 // Keep in step with version.json. The protocol number only changes when the
 // payload or callback format does.
-@umdlVersion = "1.9.0"
-@protocol = "9"
+@umdlVersion = "1.10.0"
+@protocol = "10"
 
 @shared = "{ShortcutInput}"
 @link = ""
@@ -150,6 +150,9 @@ if @shared beginsWith "UMDLCB:" {
                     @runConvert = "yes"
                 item "⚡ {cb['native']} · Native":
                     @runConvert = "no"
+                item "📁 {cb['best']} · Files":
+                    // This once: the best version, kept as downloaded in Files.
+                    @runConvert = "files"
                 item "Cancel":
                     stop()
             }
