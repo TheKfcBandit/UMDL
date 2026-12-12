@@ -2484,7 +2484,7 @@ def place(ctx, item, library):
     mislabelled = kind == "video" and info["v"] == "hevc" and info["tag"] != "hvc1"
     # Never keeps a file exactly as the site gave it unless a new wrapper is
     # all Photos needs.
-    rewrap = setting != "no" or (kind == "video" and info["v"] in ("h264", "hevc"))
+    rewrap = setting != "no" or (kind == "video" and info["v"] in PHOTOS_VCODECS)
     if kind == "video" and rewrap and (ext_of(path) not in PHOTOS_CONTAINERS or mislabelled):
         path = now_at(repack(path, info) or path)  # the wrapper only; the picture is untouched
     try:
