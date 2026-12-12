@@ -176,6 +176,11 @@ class World:
         with open(os.path.join(self.home, ".fake-version.json"), "w") as handle:
             json.dump(data, handle)
 
+    def set_pypi(self, versions):
+        """What PyPI says the newest version of each package is."""
+        with open(os.path.join(self.home, ".fake-pypi.json"), "w") as handle:
+            json.dump(versions, handle)
+
     def set_pip_failure(self, message):
         flag = os.path.join(self.home, ".fake-pip-fail")
         if message is None:

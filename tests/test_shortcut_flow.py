@@ -729,6 +729,7 @@ class HigherQuality(WithVersions):
         for scenario in (self.one_video(), self.old_clip()):
             w = self.new_world()
             w.install(CONFIG)
+            w.extra_env["UMDL_TEST_HARDWARE"] = "vp09,vp08"       # a chip that reads the clip
             w.set_scenario(scenario)
             w.share(VIDEO)
             self.assertEqual(w.seen("menu"), [])
@@ -836,9 +837,45 @@ class Saving(WithVersions):
             os.path.join(w.workspace, "last.log")) else "")
 
     @unittest.skipUnless(shutil.which("ffmpeg"), "needs ffmpeg")
+    def test_without_the_hardware_conversion_is_asked_about_first(self):
+        w = self.world
+        w.install(CONFIG)
+        w.set_scenario(self.old_clip())
+        w.script(("menu", "Software"))
+        w.share(VIDEO)
+        _, prompt, items = w.seen("menu")[0][:3]
+        self.assertEqual(prompt, "Hardware conversion unavailable\n\nOld clip")
+        self.assertRegex(items[0], r"^🎞️ \d+p · Software$")
+        self.assertEqual([i.split(" · ")[-1] for i in items], ["Software", "Files", "Cancel"])
+        self.assertEqual([p["soft"] for _, p in w.helper_runs], ["", "yes"])
+        self.assertEqual([entry[1] for entry in w.library()], ["Old clip.mp4"])
+        self.assertIn("carrying on: 1 file already downloaded", self.log_of(w))   # nothing downloaded twice
+        self.assertRegex(self.notifications(w)[0][1], r"Converted VP[89] → ")
+
+    def test_files_at_that_question_keeps_the_video_unconverted(self):
+        w = self.world
+        w.install(CONFIG)
+        w.set_scenario(self.old_clip())
+        w.script(("menu", "Files"))
+        w.share(VIDEO)
+        self.assertEqual(w.helper_runs[-1][1]["soft"], "files")
+        self.assertEqual(w.photos, [])
+        self.assertEqual(len(w.kept_files()), 1)
+        self.assertNotIn("Converting", w.helper_output)
+        self.assertEqual(self.notifications(w), [("Old clip", "Not saved to Photos.\n1 kept in Files.")])
+
+    def test_conversion_set_to_always_goes_straight_to_software(self):
+        w = self.world
+        w.install(dict(CONFIG, convert="yes"))
+        w.set_scenario(self.old_clip())
+        w.share(VIDEO)
+        self.assertEqual(w.seen("menu"), [])
+        self.assertEqual([entry[1] for entry in w.library()], ["Old clip.mp4"])
+
     def test_a_file_photos_refuses_is_converted_and_saved(self):
         w = self.world
         w.install(CONFIG)
+        w.extra_env["UMDL_TEST_HARDWARE"] = "vp09,vp08"       # a chip that reads the clip
         w.set_scenario(self.old_clip())
         w.share(VIDEO)
         self.assertEqual([entry[1] for entry in w.library()], ["Old clip.mp4"])
@@ -861,6 +898,7 @@ class Saving(WithVersions):
         # the converted file to the library.
         w = self.world
         w.install(CONFIG)
+        w.extra_env["UMDL_TEST_HARDWARE"] = "vp09,vp08"       # a chip that reads the clip
         w.set_scenario(self.old_clip())
         w.share(VIDEO)
         self.assertEqual([(name, album) for name, album, _ in w.photos], [("Old clip.mp4", "Clips")])
@@ -1070,13 +1108,33 @@ class Errors(Flow):
         w.install(CONFIG)                      # tools last updated years ago
         w.set_scenario(self.one_video())
         w.set_version_json(dict(VERSION, helper="9.9.9"))
+        w.set_pypi({"yt-dlp": "2099.2.1", "gallery-dl": "0.0.1"})   # one newer than installed, one not
         helper = os.path.join(w.workspace, "umdl.py")
         before = open(helper, encoding="utf-8").read()
+        w.script(("menu", "Later"))
         w.share(VIDEO)
         self.assertEqual(len(w.photos), 1)
+        # Offered after the download, naming what is newer and nothing else.
+        self.assertEqual(w.seen("menu")[0][1:3], ("Updates available\n\nHelper 9.9.9\nyt-dlp 2099.2.1",
+                                                  ["⬇️ Update", "Later"]))
         self.assertEqual(w.pip_log(), [])
         self.assertEqual(open(helper, encoding="utf-8").read(), before)
         self.assertNotIn("helper updated", WithVersions.log_of(w))
+        w.share(VIDEO)                         # "Later" is taken at its word
+        self.assertEqual(len(w.seen("menu")), 1)
+
+    def test_update_at_that_prompt_updates_the_tools_and_the_helper(self):
+        w = self.world
+        w.install(CONFIG)
+        w.set_scenario(self.one_video())
+        w.set_version_json(dict(VERSION, helper="9.9.9"))
+        w.script(("menu", "Update"))
+        w.share(VIDEO)
+        self.assertEqual(len(w.photos), 1)
+        self.assertEqual([c for c, _ in w.helper_runs], ["run", "update"])
+        self.assertEqual(w.pip_log(), [" ".join(TOOLS)])
+        self.assertIn("helper updated", WithVersions.log_of(w))
+        self.assertEqual([a[0] for a in self.alerts(w)], ["Tools updated"])
 
     def test_sign_in_from_a_failed_download_opens_that_sites_sign_in_page(self):
         w = self.world

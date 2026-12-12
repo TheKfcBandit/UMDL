@@ -127,6 +127,7 @@ Every callback includes `cfg`, echoed from the payload, so the shortcut does not
 | `done` | `title`; `msg`, the sentence to show; `open`, the link that shows where the download went (Photos, or the folder in Files); `upv` and `upurl` when a newer release exists | Notifies, and opens `open` if the setting says so |
 | `confirm` | `url`; `text`, the lines to show: title, count, kinds, place; `n` | Shows `text` above All, First and Custom |
 | `choose` | `url`, `title`, `best` and `native`, the two sizes as text ("2160p60 HDR", "1080p60") | Asks **Higher quality available**, then runs the helper again with `convert` |
+| `slow` | `url`, `title`, `what`, the size as text | Asks **Hardware conversion unavailable**, then runs the helper again with `soft` set to `yes` or `files`. Raised from the save state by `convert()` when Conversion is Ask and `hardware_converts()` says no, or the hardware pass has failed |
 | `error` | `kind`, `msg`, `url` | Explains and offers fixes |
 | `setup` | `ver` | Says that Ready |
 | `info` | `title`, `msg` | Shows the message |
@@ -288,6 +289,7 @@ The same hazard applies to any script UMDL itself runs in a-Shell's web view, wh
 - **Tools**: yt-dlp and gallery-dl are installed with a-Shell's own pip, with no virtual environment. The shortcut runs pip in the a-Shell window whenever it has just downloaded the helper. The helper installs a tool that is missing, one package at a time so that one failure does not hold back the rest, and if pip reports a location Python is not searching, that folder is added and remembered. The first run after setup fetches the optional parts once. Update tools upgrades all of them.
 - **Helper, first copy**: downloaded by the shortcut, which records its own version next to it. A shortcut of another version downloads the helper again, so the two always match after an update.
 - **Helper**: Update tools also reads `version.json` from this repository. If `helper` is newer and `protocol` matches, it downloads the new `src/umdl.py`, checks that it compiles, and swaps it in for the next run.
+- **Offered, not taken**: the daily check also keeps the published helper version and asks PyPI for the newest yt-dlp and gallery-dl (`published_tools`). `suggested_updates` turns what is newer into the lines of **Updates available**, sent with `done` as `ups`. A set of versions is offered once.
 - **Shortcut**: once a day a download reads `version.json` and notes a newer `shortcut` version; the shortcut then offers the release page after the download. It installs nothing.
 
 Bump `protocol` only when the payload or callback changes incompatibly. A helper will not update itself across a protocol change, so an old shortcut keeps a helper it can talk to.

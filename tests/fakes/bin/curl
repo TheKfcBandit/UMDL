@@ -2,7 +2,8 @@
 """Stand-in for curl, so the tests never touch the network.
 
 Serves the repository's own helper script and a version file the test
-controls ($HOME/.fake-version.json). $HOME/.fake-offline makes every request
+controls ($HOME/.fake-version.json), and PyPI's word on a package's newest
+version ($HOME/.fake-pypi.json). $HOME/.fake-offline makes every request
 fail the way `curl -f` does; $HOME/.fake-no-background-curl does the same for
 commands run outside the a-Shell window only.
 """
@@ -28,6 +29,18 @@ if url.endswith("/src/umdl.py"):
     source = os.path.join(root, "src", "umdl.py")
 elif url.endswith("/version.json"):
     source = os.path.join(home, ".fake-version.json")
+elif "pypi.org/pypi/" in url:
+    # $HOME/.fake-pypi.json: {"yt-dlp": "2099.1.1"}. A package not named there is not found.
+    import json
+    try:
+        with open(os.path.join(home, ".fake-pypi.json")) as handle:
+            version = json.load(handle).get(url.split("/pypi/")[1].split("/")[0])
+    except OSError:
+        version = None
+    if not version:
+        sys.exit(22)
+    sys.stdout.write(json.dumps({"info": {"version": version}, "releases": {}}))
+    sys.exit(0)
 else:
     sys.exit(22)
 if not os.path.exists(source):

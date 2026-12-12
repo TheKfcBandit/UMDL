@@ -39,7 +39,7 @@ import urllib.parse
 
 HELPER_VERSION = "2.0.0"
 # Bumped only when the payload/callback format changes incompatibly.
-PROTOCOL = 10
+PROTOCOL = 11
 
 REPO = "TheKfcBandit/UMDL"
 # The branch this helper and its shortcut are fetched from. "main" once v2 is merged.
@@ -923,7 +923,11 @@ def check_project_updates(state, shortcut_version, force=False):
                 "v": str(meta.get("shortcut")),
                 "url": str(meta.get("url") or RELEASES_URL),
                 "notes": str(meta.get("notes") or "")[:300],
+                "helper": str(meta.get("helper") or ""),
+                "p": to_int(meta.get("protocol"), PROTOCOL),
             }
+            if not force:  # a forced check follows an upgrade; there is nothing to offer
+                state["latest_tools"] = published_tools()
             same_protocol = to_int(meta.get("protocol"), PROTOCOL) == PROTOCOL
             if force and same_protocol and newer(meta.get("helper"), HELPER_VERSION):
                 self_update()
@@ -931,6 +935,43 @@ def check_project_updates(state, shortcut_version, force=False):
     if latest.get("v") and newer(latest["v"], shortcut_version):
         return latest
     return None
+
+
+def published_tools():
+    """The newest version of each download tool, as PyPI gives it."""
+    found = {}
+    for package in REQUIRED_TOOLS:
+        try:
+            about = json.loads(fetch_text("https://pypi.org/pypi/%s/json" % package) or "{}")
+            version = str((about.get("info") or {}).get("version") or "")
+        except Exception:
+            version = ""
+        if version:
+            found[package] = version
+    return found
+
+
+def suggested_updates(state):
+    """What Update tools would bring, one line each: "Helper 2.0.1",
+    "yt-dlp 2026.12.01". Each set is offered once; after "Later" it stays
+    quiet until something newer still appears."""
+    latest = state.get("latest") or {}
+    lines = []
+    if (latest.get("helper") and to_int(latest.get("p"), PROTOCOL) == PROTOCOL
+            and newer(latest["helper"], HELPER_VERSION)):
+        lines.append("Helper %s" % latest["helper"])
+    published = state.get("latest_tools") or {}
+    if published:
+        have = tool_versions()
+        for package in REQUIRED_TOOLS:
+            installed = str(have.get(package) or "")
+            if published.get(package) and installed[:1].isdigit() and newer(published[package], installed):
+                lines.append("%s %s" % (package, published[package]))
+    text = "\n".join(lines)
+    if not text or state.get("offered") == text:
+        return ""
+    state["offered"] = text
+    return text
 
 
 def self_update():
@@ -1851,12 +1892,17 @@ def tier(width, height):
     return "%dp" % lines
 
 
-def describe_media(info):
-    """"2160p60 HDR VP9 + Opus" for a file that has been probed."""
+def describe_size(info):
+    """"2160p60 HDR" for a file that has been probed."""
     size = tier(info["width"], info["height"])
     if size and info["fps"] > 40:
         size += "%d" % round(info["fps"])
-    text = " ".join(x for x in (size, "HDR" if info.get("hdr") else "", codec_name(info["v"])) if x)
+    return " ".join(x for x in (size, "HDR" if info.get("hdr") else "") if x)
+
+
+def describe_media(info):
+    """"2160p60 HDR VP9 + Opus" for a file that has been probed."""
+    text = " ".join(x for x in (describe_size(info), codec_name(info["v"])) if x)
     return text + (" + " + codec_name(info["a"]) if info["a"] else "")
 
 
@@ -2009,19 +2055,47 @@ def repack(path, info):
     return None
 
 
-def convert(path, info, notes):
+FOURCC = {"av1": "av01", "vp9": "vp09", "vp8": "vp08", "h264": "avc1", "hevc": "hvc1"}
+
+
+def hardware_converts(info):
+    """Whether the chip both reads this picture and writes the new one. When
+    it does not, the conversion runs at a fraction of the speed."""
+    fourcc = FOURCC.get(info["v"], "")
+    forced = os.environ.get("UMDL_TEST_HARDWARE")
+    if forced is not None:
+        return fourcc in forced.split(",")
+    return bool(fourcc and decode_args() and hardware_decodes(fourcc)
+                and {"hevc_videotoolbox", "h264_videotoolbox"} & set(encoders()))
+
+
+def convert(path, info, notes, slow="go"):
     """Re-encode the picture for Photos, same size and frame rate. Each
-    conversion is noted as "VP9 → HEVC". Returns the new path or None."""
+    conversion is noted as "VP9 → HEVC". Returns the new path or None.
+
+    `slow` is what to do when the hardware cannot do it, or has just failed:
+    "go" converts in software, "files" keeps the original, and "ask" stops
+    the job with the question."""
     target = os.path.splitext(path)[0] + "_photos.mp4"
     audio_ok = info["a"] is None or info["a"] in PHOTOS_ACODECS
     tail = (["-c:a", "copy"] if audio_ok else ["-c:a", "aac", "-b:a", "256k"])
     tail += ["-map", "0:v:0", "-map", "0:a:0?", "-movflags", "+faststart"]
     source = describe_media(info)
-    ui.start("Converting %s" % source)
-    started = time.time()
+    started, showing = time.time(), False
     # Hardware reads the picture where it can; the plain way is the second try.
     readers = [decode_args(), []] if decode_args() else [[]]
-    for reader in readers:
+    hard = hardware_converts(info)
+    for turn, reader in enumerate(readers):
+        if (turn or not hard) and slow != "go":
+            if showing:
+                ui.fail("hardware failed")
+            log("conversion: hardware %s for %s" % ("failed" if turn else "unavailable", source))
+            if slow == "ask":
+                raise Stop({"t": "slow", "what": describe_size(info)})
+            return None
+        if not showing:
+            ui.start("Converting %s" % source)
+            showing = True
         for codec, video_args in conversion_attempts(info, encoders()):
             video_args = video_args + info.get("colour", [])
             if ffmpeg(reader + ["-i", path] + video_args + tail, target, info.get("seconds") or 0):
@@ -2384,7 +2458,7 @@ def place(ctx, item, library):
     except Refused as no:
         log("Photos would not take %s as it is: %s" % (named(path), no))
     if kind == "video":
-        converted = convert(path, info, ctx["converted"])
+        converted = convert(path, info, ctx["converted"], ctx.get("slow", "go"))
         if converted:
             path = now_at(converted)
             try:
@@ -2510,6 +2584,10 @@ def state_save(job, ctx):
             continue
         try:
             outcome = "kept" if to_files else place(ctx, item, library)
+        except Stop as stop:
+            # A question about this file. What is already saved stays saved.
+            stop.reply.update(url=ctx["url"], title=safe_title(job["title"], "")[:60])
+            raise
         except Exception as exc:
             # Whatever went wrong in there, this file is not lost.
             log("photos: %s: %s" % (type(exc).__name__, exc))
@@ -2577,7 +2655,13 @@ def cmd_run(payload, blob):
 
     quality = settings_from(cfg, str(payload.get("convert") or ""))
     log("settings: " + ", ".join("%s %s" % pair for pair in sorted(quality.items())))
+    # Converting without the hardware is slow. With Conversion on Ask that is a
+    # question, answered in `soft`; with any other setting it just goes ahead.
+    soft = str(payload.get("soft") or "")
+    slow = ("go" if soft == "yes" else "files" if soft == "files"
+            else "ask" if settings_from(cfg)["convert"] == "ask" else "go")
     ctx = {
+        "slow": slow,
         "url": url, "dir": folder, "mode": mode, "items": items, "threshold": threshold,
         "quality": quality, "album": str(cfg.get("album") or "Recents"),
         "titles": {}, "title": job["title"], "failed": job["failed"], "converted": job["converted"],
@@ -2601,6 +2685,7 @@ def cmd_run(payload, blob):
     shutil.rmtree(folder, ignore_errors=True)
     state = read_json(STATE_FILE, {})
     state["last_run"] = {"at": time.time(), "result": "saved %d, kept %d" % (saved, kept)}
+    updates = suggested_updates(state) if not os.environ.get("UMDL_SKIP_UPDATES") else ""
     write_json(STATE_FILE, state)
     # What "When finished: open it" opens: Photos, or the folder in the Files app.
     shown = "photos-redirect://" if saved else "shareddocuments://" + urllib.parse.quote(SAVED_DIR)
@@ -2610,6 +2695,8 @@ def cmd_run(payload, blob):
     if latest:
         result["upv"] = latest["v"]
         result["upurl"] = latest["url"]
+    if updates:
+        result["ups"] = updates
     ui.write("\n  %s\n" % ui.c("92", "Finished. Returning to Shortcuts."))
     return callback(payload, result)
 

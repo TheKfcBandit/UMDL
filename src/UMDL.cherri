@@ -42,7 +42,7 @@
 // Keep in step with version.json. The protocol number only changes when the
 // payload or callback format does.
 @umdlVersion = "2.0.0"
-@protocol = "10"
+@protocol = "11"
 
 @shared = "{ShortcutInput}"
 @link = ""
@@ -50,6 +50,8 @@
 @runMode = "auto"
 @runItems = ""
 @runConvert = ""
+@runSoft = ""
+@updatesText = ""
 @forceUpdate = ""
 @toolCmd = "none"
 @signInTo = ""
@@ -118,6 +120,7 @@ if @shared beginsWith "UMDLCB:" {
             @jobTitle = "{cb['title']}"
             @updateVersion = "{cb['upv']}"
             @updateLink = "{cb['upurl']}"
+            @updatesText = "{cb['ups']}"
         }
 
         // A large download: the helper has said what the link holds.
@@ -153,6 +156,24 @@ if @shared beginsWith "UMDLCB:" {
                 item "📁 {cb['best']} · Files":
                     // This once: the best version, kept as downloaded in Files.
                     @runConvert = "files"
+                item "Cancel":
+                    stop()
+            }
+        }
+
+        // Conversion is on Ask, and the hardware cannot convert this one.
+        if @cbType == "slow" {
+            @link = "{cb['url']}"
+            @slowPrompt = "Hardware conversion unavailable"
+            @probe = "[{cb['title']}]"
+            if @probe != "[]" {
+                @slowPrompt = "{@slowPrompt}\n\n{cb['title']}"
+            }
+            menu "{@slowPrompt}" {
+                item "🎞️ {cb['what']} · Software":
+                    @runSoft = "yes"
+                item "📁 {cb['what']} · Files":
+                    @runSoft = "files"
                 item "Cancel":
                     stop()
             }
@@ -377,7 +398,24 @@ if @probe != "[]" {
                 @probe = "[]"
         }
     }
-    if @hasLink == "0" {
+    // A newer helper or newer tools: offered, never installed unasked.
+    @probe = "[{@updatesText}]"
+    if @probe != "[]" {
+        menu "Updates available\n\n{@updatesText}" {
+            item "⬇️ Update":
+                @toolCmd = "update"
+            item "Later":
+                @probe = "[]"
+        }
+    }
+    @runEnds = "1"
+    if @hasLink == "1" {
+        @runEnds = "0"
+    }
+    if @toolCmd == "update" {
+        @runEnds = "0"
+    }
+    if @runEnds == "1" {
         // The helper says where the download went: Photos, or its folder in Files.
         @probe = "[{@openLink}]"
         if @probe != "[]" {
@@ -398,6 +436,9 @@ if @hasLink == "1" {
     @needsMenu = "0"
 }
 if @firstRun == "1" {
+    @needsMenu = "0"
+}
+if @toolCmd == "update" {
     @needsMenu = "0"
 }
 @probe = "[{@signInTo}]"
@@ -782,7 +823,7 @@ if @needsHelper == "1" {
     }
 }
 
-const payload = {"v": "{@umdlVersion}", "p": "{@protocol}", "name": "UMDL", "url": "{@link}", "mode": "{@runMode}", "items": "{@runItems}", "convert": "{@runConvert}", "force_update": "{@forceUpdate}", "cfg": {"album": "{@cfgAlbum}", "dest": "{@cfgDest}", "convert": "{@cfgConvert}", "threshold": "{@cfgThreshold}", "after": "{@cfgAfter}", "res": "{@cfgRes}", "fps": "{@cfgFps}"}}
+const payload = {"v": "{@umdlVersion}", "p": "{@protocol}", "name": "UMDL", "url": "{@link}", "mode": "{@runMode}", "items": "{@runItems}", "convert": "{@runConvert}", "soft": "{@runSoft}", "force_update": "{@forceUpdate}", "cfg": {"album": "{@cfgAlbum}", "dest": "{@cfgDest}", "convert": "{@cfgConvert}", "threshold": "{@cfgThreshold}", "after": "{@cfgAfter}", "res": "{@cfgRes}", "fps": "{@cfgFps}"}}
 const payloadText = text("{payload}")
 const payloadBlob = base64Encode(payloadText, "None")
 @blob = "{payloadBlob}"

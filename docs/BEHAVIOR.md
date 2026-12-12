@@ -142,6 +142,7 @@ The title is the post's title, or `UMDL` when the site gives none.
 | Situation | Shown | Test |
 |---|---|---|
 | A newer UMDL has been released | "UMDL 1.9.0 available", "Installed: 1.8.0", with **⬇️ Update** (opens the release page) and **Later** | `OneTap.test_newer_release_is_offered_after_the_download`, `OneTap.test_declining_the_update_ends_quietly` |
+| A newer helper, yt-dlp or gallery-dl exists | **Updates available** and one line for each, such as "Helper 2.0.1" and "yt-dlp 2026.12.01", with **⬇️ Update** (a-Shell upgrades the tools and the helper, then **Tools updated**) and **Later**. Nothing is installed without **Update**. Each set of versions is offered once; after **Later** UMDL stays quiet until something newer still appears. Looked up once a day, from this repository and PyPI | `Errors.test_nothing_updates_by_itself`, `Errors.test_update_at_that_prompt_updates_the_tools_and_the_helper` |
 | The shortcut and the helper are different versions | "UMDL is out of date." and the reason, with **⬇️ Update** and **Cancel**. Shown in place of the download | `OneTap.test_helper_from_another_version_is_reported_as_out_of_date` |
 
 Three things happen without being shown:
@@ -244,6 +245,27 @@ Writing HEVC is done by the device's hardware. Reading the source is too, where 
 Nothing else a tool prints reaches the screen: warnings yt-dlp writes past its own logger go to the log (`Saving.test_warnings_the_tool_writes_past_its_logger_stay_off_the_screen`).
 
 iOS pauses a-Shell when it is not on screen, so a conversion only moves while a-Shell is in front. Nothing is lost by leaving: see [Interrupted downloads](#interrupted-downloads).
+
+### Hardware conversion unavailable
+
+Converting is fast when the device's chip both reads the source and writes the new file, and several times slower when it cannot: VP9 on any iPhone, AV1 before the iPhone 15 Pro. What happens then follows **Conversion** in Settings.
+
+| Conversion | When the hardware cannot convert a video, or tries and fails | Test |
+|---|---|---|
+| Ask | UMDL stops and asks, below. The download is kept and not repeated | `Saving.test_without_the_hardware_conversion_is_asked_about_first` |
+| Always, Never | Converted in software, with no question | `Saving.test_conversion_set_to_always_goes_straight_to_software` |
+
+> **Hardware conversion unavailable**
+>
+> *the title*
+
+| Choice | Result | Test |
+|---|---|---|
+| 🎞️ 2160p60 · Software | Converted in software and saved to Photos | `Saving.test_without_the_hardware_conversion_is_asked_about_first` |
+| 📁 2160p60 · Files | Kept in Files unconverted | `Saving.test_files_at_that_question_keeps_the_video_unconverted` |
+| Cancel | Nothing more is done; **Resume** in the main menu asks again | |
+
+With Conversion on Ask this can follow [Higher quality available](#higher-quality-available) for the same video: the first question is which version to download, this one is how to convert it.
 
 The first save asks, once, to let a-Shell add to Photos. Saving to a named album needs fuller access than adding to the library; if only adding is allowed, files go to the library and the notification says "Saved to Photos."
 
@@ -547,7 +569,7 @@ a-Shell runs commands for a shortcut in two ways. Background commands return the
 
 Every background command is run with a-Shell's "continue after an error" option. Without it, a-Shell reports a failed action and Shortcuts stops with "There was a problem running the shortcut", naming neither the action nor the reason (`Hygiene.test_background_commands_survive_a_failing_command`). The shortcut never asks a-Shell for a file.
 
-Nothing updates by itself (`Errors.test_nothing_updates_by_itself`). The helper installs a tool that is missing, and the first run after setup fetches the optional parts once. After that the tools are upgraded, and the helper replaced by a newer one for the same protocol, only by **Update tools** in the menu or **Update tools, retry** after a failure.
+Nothing updates by itself (`Errors.test_nothing_updates_by_itself`). The helper installs a tool that is missing, and the first run after setup fetches the optional parts once. After that the tools are upgraded, and the helper replaced by a newer one for the same protocol, only by **Update tools** in the menu, **Update tools, retry** after a failure, or **⬇️ Update** at [Updates available](#after-the-notification).
 
 ## Prompts that come from iOS
 
