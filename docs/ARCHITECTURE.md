@@ -108,6 +108,7 @@ python umdl.py run <base64 JSON>
 | `url` | The link (or the shared text containing it) |
 | `mode` | `auto` (ask above the limit), `all`, `pick` |
 | `items` | For `mode: pick`, the items wanted, as typed: `1` for First, or a selection such as `1-3, 5`. The helper reduces it to `1-3,5`, which yt-dlp (`playlist_items`) and gallery-dl (`--range`) both take |
+| `page` | For a Reddit link, the ids the shortcut asked Reddit about (`t3_<post>`, and `,t1_<comment>`); the answer is in `page.b64` |
 | `convert` | The answer to "Higher quality available": `yes`, `no`, or empty when it was not asked |
 | `force_update` | `1` to upgrade the tools before downloading |
 | `cfg` | The settings: `album`, `dest` (`photos`, `files`), `convert` (`ask`, `yes`, `no`), `threshold`, `after`, `res` (`best` or a height), `fps` (`best`, `60`, `30`). `SETTINGS` in the helper lists what each may hold; anything else counts as the first value |
@@ -171,6 +172,7 @@ Everything is under `~/Documents/UMDL`, visible in the Files app as *a-Shell ›
 |---|---|
 | `umdl.py` | The helper |
 | `helper.for` | The shortcut version that downloaded the helper. A different version downloads it again |
+| `page.b64` | Reddit's answer about the post last shared, as base64, written by the shortcut |
 | `config.b64` | Settings, as base64 JSON |
 | `state.json` | When the tools and the version file were last checked, any extra folder pip installs to, and what was learned about Photos on this device (`photos_off`) |
 | `Working/<id>/` | Working folder for one link, removed when the download is done. `<id>` is derived from the link, so the same link carries on |
@@ -228,27 +230,30 @@ For a link with several items the helper first asks the tool what is there. yt-d
 
 Order comes from the tool, not from the files. gallery-dl prints each path as it finishes, and yt-dlp reports each file to a hook; `in_order` sorts the finished files by that. File dates are no guide, because both tools set a file's date from the server's `Last-Modified`, the upload date. That is switched off as well (`--no-mtime`, `updatetime: False`). It is why an e621 pool was saved out of order in 1.8.
 
-## Reddit, read from its page
+## Reddit, read by the shortcut
 
-Both tools read a Reddit post from `www.reddit.com/…/.json`. Around 9 October 2026 Reddit began answering those addresses with "You've been blocked by network security" for everyone: any network, signed in or not, with or without a browser's TLS fingerprint, and even when a browser navigates to them. gallery-dl's and yt-dlp's trackers carry the reports. New API applications are no longer granted to individuals, so the API is not a way round for a tool users install themselves. What Reddit still serves is the post's page, and only to a client that runs its scripts: a plain request for the page gets a checking page.
+Both tools read a Reddit post from `www.reddit.com/…/.json`. Around 9 October 2026 Reddit began answering those addresses with "You've been blocked by network security" (gallery-dl #9807, yt-dlp #17775 and #17856). On the test device the same block met everything a-Shell sent, whatever sent it: the tools, and in 1.8 and the first v2 build a-Shell's own web view, whose request for the post's page came back as status 403 and the block page.
 
-The first device log of 1.7.0 showed the whole of it at once: gallery-dl blocked while resolving the share link; yt-dlp not recognising the `/s/` share form and failing as a generic site; and the browser route, which asked for the `.json` and then fetched the page with `fetch()`, refused on both. A `fetch()` is not a visit.
+What does get an answer on the same phone is Shortcuts' **Get Contents of URL**, asked for `https://old.reddit.com/api/info.json?id=t3_<post id>`. The owner supplied a shortcut that had kept working this way throughout. Which of the three differences matters (the client, the host, the endpoint) is not known, so UMDL copies all three.
 
-So the helper makes a visit. a-Shell's `jsc` command runs JavaScript in the web view behind `internalbrowser`, the one a sign-in happens in. `reddit_post_from_browser`:
+In the shortcut, for a link on `reddit.com` or `redd.it`:
 
-1. reads where the web view is and how deep its history is;
-2. if it is not on `www.reddit.com`, sets `location.href` to `https://www.reddit.com/robots.txt`, a page that runs nothing and that no app claims, and waits for it;
-3. runs `REDDIT_OPEN`: a `fetch()` of the post's page (`reddit_page()`: the path as shared, on `www.reddit.com`) with the site's cookies. If a `<shreddit-post>` is in the answer it is read on the spot. If not, the status is noted, the address bar is set to the post's with `history.replaceState`, and the answer is written into the document, so that a page that checks the browser can run its script and load the post itself;
-4. runs `REDDIT_LOOK` every half second for up to 40 seconds. It answers `OK` and a small JSON object once the post has been read or a `<shreddit-post>` element is on the page, and until then describes what is there (address, state, Reddit's status, title, first words). A block page or a failed request ends the wait at once;
-5. goes back to where the web view was: `history.go(depth - history.length)`.
+1. **Expand URL** follows the link; a share link (`/r/<sub>/s/<code>`) lands on `/r/<sub>/comments/<id>/…`.
+2. The post id is taken from `/comments/<id>`, and a comment id from `/comment/<id>` when the link was to a comment. No `/comments/`: nothing more is asked.
+3. **Get Contents of URL** fetches `old.reddit.com/api/info.json?id=t3_<id>` (with `,t1_<comment>` for a comment link).
+4. The answer, as base64, is written to `page.b64` in UMDL's folder by a background a-Shell command. It can be tens of kilobytes; a background command takes it whole, where the command that opens a-Shell travels as a link.
+5. The payload carries `page`, the ids that were asked about.
 
-Why not simply go to the post, as 1.8 did: a-Shell's web view cancels any navigation that is answered with a status of 400 or more (`decidePolicyFor navigationResponse` in its `SceneDelegate.swift`). Reddit's checking and block pages arrive with 403, so the web view stayed on `robots.txt` and the helper saw nothing to report. A frame is subject to the same rule. `fetch()` is not, and its answer can be shown.
+In the helper, `reddit_listing()` takes `page.b64` only when it holds the post the payload names (or is plainly a refusal), and keeps a copy in the job's folder so a resumed job needs no second request. `reddit_read()` turns the answer into `{"id", "title", "umdl": [kind, value]}`:
 
-`umdlRead(html)` is given the post element as the browser writes it out and reads: `id`, `post-title`, `post-type` and `content-href` from the element's own attributes; a `v.redd.it/<id>` anywhere inside, which becomes `https://v.redd.it/<id>/DASHPlaylist.mpd`; and image names on `i.redd.it` or `preview.redd.it`, each rewritten to the original on `i.redd.it`. Only the post element is read, so avatars and pictures in comments are not picked up. The result is one of `video` (to yt-dlp), `files` (to gallery-dl as direct links), `link` (another site, through the normal order) or `none`.
+- `video`: `v.redd.it/<id>/DASHPlaylist.mpd`, from `media.reddit_video`; yt-dlp reads the manifest and joins picture and sound.
+- `files`: for a gallery, `gallery_data.items` gives the order and `media_metadata` the type of each picture; the original is `i.redd.it/<media id>.<ext>`. A single image is its own address; a `preview.redd.it` address is turned into the original's.
+- `link`: another site's address, downloaded as if it had been shared.
+- A crosspost takes the media of the post it came from. A comment's `media_metadata` wins over the post's when the link was to a comment.
 
-`jsc` does not wait for promises and, on iOS 27.2, refuses to hand back a script's value, so every script reports through `window.webkit.messageHandlers.aShell.postMessage("print:…")` and ends in `void 0`.
+Not known until a device says: whether `i.redd.it` and `v.redd.it` answer a-Shell's tools. They are plain media hosts and were never the part that refused, but no v2 run has reached them.
 
-None of this can be tried against Reddit from where UMDL is built: Reddit is blocked there. The reader runs in Node against pages modelled on Reddit's markup (`tests/reddit_pages.py`, `tests/test_reddit_js.py`), and the flow tests use a stand-in browser that executes the helper's scripts. Whether Reddit serves the page to a-Shell's web view, and whether its media hosts accept the tools, are for the device to say; the log records each step.
+None of this can be tried against Reddit from where UMDL is built: Reddit is blocked there. The reader is tested against answers modelled on Reddit's (`tests/reddit_posts.py`).
 
 ## Hardware decoding: what is and is not reachable
 

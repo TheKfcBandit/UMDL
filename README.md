@@ -75,7 +75,7 @@ To skip all of this, set **Save to** to Files: the best version is kept exactly 
 
 ## Signing in
 
-Some posts need an account, and some sites (Instagram among them) often refuse downloads that are not signed in. Reddit shows some posts only to a signed-in visitor. Choose **Sign in** in the menu: a-Shell opens the site's sign-in page in its own browser. Sign in as usual. As soon as the site has stored the sign-in, UMDL brings you back to Shortcuts and says **Signed in to** *site*.
+Some posts need an account, and some sites (Instagram among them) often refuse downloads that are not signed in. Choose **Sign in** in the menu: a-Shell opens the site's sign-in page in its own browser. Sign in as usual. As soon as the site has stored the sign-in, UMDL brings you back to Shortcuts and says **Signed in to** *site*.
 
 **Status** in the menu lists which sites are signed in at any time.
 
@@ -105,7 +105,7 @@ Other things worth knowing:
 
 ## Privacy and security
 
-- Links go from your device straight to the site being downloaded.
+- Links go from your device straight to the site being downloaded. For Reddit, Shortcuts itself asks reddit.com about the post (iOS asks your permission the first time); everything else is fetched by a-Shell.
 - Nothing updates by itself. Setup downloads the helper script from this repository and yt-dlp and gallery-dl from PyPI. After that they change only when you choose **Update tools**, which upgrades the tools and fetches a newer helper script from this repository's `main` branch after checking that it compiles. If you would rather pin it, fork the repository and build from your fork.
 - UMDL collects no analytics and has no account.
 

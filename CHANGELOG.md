@@ -13,7 +13,7 @@ On the `v2` branch, not released. Builds from this branch fetch their helper fro
 - A download that ends in two places says so: "2 saved to Clips. 1 kept in Files."
 - Settings: the Conversion menu is titled **Conversion**.
 - **Higher quality available** has a third choice, "2160p60 · Files": the best version, kept in Files as downloaded, this once.
-- **Reddit.** In 1.8 a-Shell's browser never left its starting page. a-Shell drops any page a site sends with an error status, which is how Reddit's checking and block pages arrive. UMDL now asks for the post's page instead of going to it, reads the post from the answer, and otherwise shows the answer in the browser so a checking page can run. The log records Reddit's status, title and first words. Not yet confirmed on a device.
+- **Reddit, read by the shortcut.** Reddit blocks everything a-Shell sends, its browser included, but answers Shortcuts. For a Reddit link the shortcut now follows the link, asks `old.reddit.com/api/info.json` about the post, and hands the answer to the helper, which has the tools fetch the media. Links to comments with pictures work too. The browser route is removed. iOS asks once whether UMDL may connect to reddit.com. Modelled on a working shortcut the owner supplied; not yet confirmed on a device.
 - **Icons** redrawn as coloured glyphs with no background, after the glyphs iOS offers for a shortcut's icon. Resume and Update tools, and Done and When finished, no longer share a glyph.
 
 ## 1.9.0

@@ -336,45 +336,42 @@ The album is remembered while **Save to** is Files, and used again when it is se
 
 ## Reddit
 
-In October 2026 Reddit closed the data pages that yt-dlp and gallery-dl read. They now answer "You've been blocked by network security" to everyone: on any network, signed in or not, even to a browser. What Reddit still serves is the post's own page, to a browser that runs its scripts.
-
-a-Shell has such a browser, the one **Sign in** uses. For a Reddit link the helper asks for the post's page from there, as the site's own pages do, reads from it where the photo or video is, and gives those addresses to the download tools. This is the only route for Reddit; the tools are not asked about the post.
+In October 2026 Reddit closed the data pages that yt-dlp and gallery-dl read, and it answers everything a-Shell sends with "You've been blocked by network security": the tools, and a-Shell's browser too. What Reddit does answer on the same device is a request from Shortcuts itself. So a Reddit post is read in two halves: the shortcut asks Reddit about the post, and the helper reads the answer and has the download tools fetch the photo or video from Reddit's media hosts.
 
 ```mermaid
 flowchart TD
-    L["Reddit link, share links included"] --> B{"Browser already on reddit.com?"}
-    B -- "no" --> R["Open reddit.com/robots.txt"] --> P
-    B -- "yes" --> P["Ask Reddit for the post's page"]
-    P --> A{"Is the post in the answer?"}
-    A -- "yes" --> M["Read its kind and where its media is"]
-    A -- "no" --> S["Show the answer in the browser, so a checking page can run"]
-    S --> W{"Is the post on the page yet?"}
-    W -- "not yet" --> W
-    W -- "yes" --> M
-    W -- "block page, or 40 s pass" --> F(["Download failed"])
-    M --> K["Put the browser back where it was"]
-    K -- "video" --> Y["yt-dlp, with the video's manifest"]
-    K -- "photos" --> G["gallery-dl, with the originals' addresses"]
-    K -- "link to another site" --> O["That site, in the usual way"]
-    K -- "none" --> F
+    L["Reddit link, share links included"] --> E["Shortcuts follows the link to the post"]
+    E --> I{"Does it lead to a post?"}
+    I -- "no" --> F(["Download failed: Reddit did not show the post."])
+    I -- "yes" --> G["Shortcuts asks old.reddit.com about the post, and the comment if the link is to one"]
+    G --> H["The answer is left in a-Shell's folder; a-Shell opens"]
+    H --> M{"What does the answer hold?"}
+    M -- "Reddit's block page" --> F2(["Download failed: Reddit blocked the request."])
+    M -- "no post" --> F
+    M -- "a video" --> Y["yt-dlp fetches it from v.redd.it"] --> S(["Saved under the post's title"])
+    M -- "photos" --> D["gallery-dl fetches the originals from i.redd.it, in the post's order"] --> S
+    M -- "a link to another site" --> O["Downloaded from there, as if that link had been shared"] --> S
+    M -- "none of these" --> F3(["Download failed: No photo or video in this post."])
 ```
 
-The page is asked for, not gone to, because of how a-Shell's browser treats a refusal: when Reddit answers a visit with an error status, which is how its checking and block pages arrive, a-Shell drops the page and stays where it was. That is what 1.8 ran into on the test device: the browser never left `robots.txt` and the log could not say why. Now the answer is always seen. Its status, title and first words go to the log (`RedditThroughTheBrowser.test_what_reddit_answered_is_written_to_the_log`), and a block page ends the wait at once. `robots.txt` is the starting point because it runs nothing and no app claims it. All of this happens inside a-Shell without the page being shown, and the browser is returned to whatever it was showing before (`RedditThroughTheBrowser.test_browser_is_returned_to_the_page_it_was_showing`).
+The first time, iOS asks whether UMDL may connect to reddit.com; that is Shortcuts' own question and it is asked once.
 
-| Post | Result | Test |
+| Situation | Result | Test |
 |---|---|---|
-| Photo or gallery | The original images are saved, in the post's order. Avatars and pictures in comments are not | `RedditThroughTheBrowser.test_photo_post_is_saved_with_no_question`, `RedditThroughTheBrowser.test_single_image_is_fetched_once` |
-| Video hosted by Reddit | Downloaded with sound by yt-dlp, named by the post's title | `RedditThroughTheBrowser.test_video_post_goes_to_yt_dlp_with_its_manifest` |
-| Link to another site | Downloaded from that site in the usual way | `RedditThroughTheBrowser.test_post_that_links_elsewhere_is_downloaded_from_there` |
-| Gallery over the ask-first limit | The [large download](#large-downloads) question, with the exact count | `RedditThroughTheBrowser.test_large_gallery_still_asks_first` |
-| Reddit first answers with a page that checks the browser | The page is shown in the browser and waited through | `RedditThroughTheBrowser.test_the_page_is_waited_for_while_reddit_checks_the_browser` |
-| Text post | [Download failed](#when-a-download-fails): No photo or video in this post. | `RedditThroughTheBrowser.test_post_without_media_and_a_browser_that_never_answers` |
-| Reddit shows its block page to the browser | Download failed: Reddit blocked a-Shell's browser. | `RedditThroughTheBrowser.test_a_block_is_reported_as_reddits_and_not_blamed_on_the_account` |
-| The post never appears | Download failed: Reddit did not show the post. When UMDL is not signed in to Reddit, "Sign in to Reddit." is added and the menu's advice is to sign in | `RedditThroughTheBrowser.test_a_post_reddit_does_not_show_points_to_signing_in_only_when_signed_out` |
+| A post with photos | All saved, in the post's order, with no question. Shortcuts makes two requests: the link, and the post's details. a-Shell shows "Reading post" | `Reddit.test_photo_post_is_saved_with_no_question` |
+| A post with one image, shared as a full link | Saved once, the original and not a resized copy | `Reddit.test_single_image_from_a_full_link` |
+| A post with a video | Saved with its sound, under the post's title | `Reddit.test_video_post_goes_to_yt_dlp_with_its_manifest` |
+| A post that links to another site | Downloaded from that site | `Reddit.test_post_that_links_elsewhere_is_downloaded_from_there` |
+| A link to a comment with pictures in it | The comment's pictures are saved, not the post's | `Reddit.test_a_link_to_a_comment_takes_the_pictures_in_the_comment` |
+| A gallery over the **Large downloads** limit | [Asked first](#large-downloads), like any other | `Reddit.test_large_gallery_still_asks_first` |
+| Reddit answers with its block page | **Download failed**: Reddit blocked the request. | `Reddit.test_a_block_is_reported_as_reddits` |
+| The post is removed or private, or has no photo or video | **Download failed**: Reddit did not show the post. Or: No photo or video in this post. | `Reddit.test_a_post_reddit_does_not_show_and_a_post_without_media` |
+| The link leads to no post (a community, a profile) | Reddit is asked nothing. **Download failed**: Reddit did not show the post. | `Reddit.test_a_link_that_leads_to_no_post_asks_reddit_nothing` |
+| Any other site | Shortcuts fetches nothing; the link goes to a-Shell untouched | `Reddit.test_other_sites_are_not_fetched_by_shortcuts` |
 
-The script that reads the page is run against saved pages in `tests/test_reddit_js.py`, and in the flow tests by a stand-in browser that executes it. Reddit cannot be opened from where the tests are written, so the pages are modelled on its markup as documented elsewhere, not captured.
+Whatever Reddit answered, its first words go to the log (`Reddit.test_what_reddit_answered_is_written_to_the_log`), and one post's answer is never used for another link (`Reddit.test_one_posts_answer_is_never_used_for_another`).
 
-Links to other sites never involve the browser (`RedditThroughTheBrowser.test_other_sites_never_involve_the_browser`). Addresses on Reddit's media hosts, `i.redd.it` and `v.redd.it`, go to the tools directly.
+Signing in to Reddit does not change any of this: Shortcuts does not carry a-Shell's sign-ins, so posts Reddit shows only to members are not shown.
 
 ## Large downloads
 
@@ -433,7 +430,7 @@ The last line depends on the kind of failure (`Errors.test_each_kind_of_failure_
 | 📋 Copy log | Copies the UMDL version, the link, the error and the end of the helper's log, for a bug report. A notification confirms: "Log copied." | `Errors.test_error_details_can_be_copied_with_the_log` |
 | Cancel | Stops | `Errors.test_error_menu_explains_and_cancels` |
 
-When a site refuses a request and UMDL is already signed in to it, the advice to sign in is not shown (`RedditThroughTheBrowser.test_a_post_reddit_does_not_show_points_to_signing_in_only_when_signed_out`).
+When a site refuses a request and UMDL is already signed in to it, the advice to sign in is not shown (`Errors.test_the_advice_to_sign_in_is_not_given_to_someone_signed_in`).
 
 Two failures have their own screen in place of this menu: **Setup incomplete** (see [How setup ends](#how-setup-ends)) and **No link**, "Share a post to UMDL, or copy its link."
 
@@ -644,7 +641,7 @@ That shows the logic is right. It cannot show how iOS behaves. Device tests have
 | Photos does not take AV1, even on a chip that reads it; AV1 converts in about the video's own length (1.6.0) | 1.6 concluded "take VP9 next time", the slow one | AV1 is taken because it converts faster, not in the hope of skipping conversion; `VersionPlan` in `tests/test_umdl.py` |
 | On iOS, ffmpeg refuses to ask the hardware encoder for a quality level (1.6.0) | Every conversion began with an attempt that failed, run twice | That attempt is gone, and a failed attempt is not repeated; `ConversionOrder` in `tests/test_umdl.py` |
 | yt-dlp writes some warnings straight to the terminal (1.6.0) | "WARNING: Unknown codec" in the middle of the progress line | Captured into the log; `Saving.test_warnings_the_tool_writes_past_its_logger_stay_off_the_screen` |
-| Reddit answers every request for a post's data with its block page, from the tools and from a signed-in browser alike (1.7.0) | Five routes, all refused, and an error blaming the network | Reddit closed those pages for everyone in October 2026. One route is left and used: the post's page, opened in the browser; `RedditThroughTheBrowser`, `tests/test_reddit_js.py` |
+| Reddit answers every request for a post's data with its block page, from the tools and from a signed-in browser alike (1.7.0 to the first v2 build) | Five routes, then the post's page in a-Shell's browser, all refused; and at first an error blaming the network | Reddit blocks what a-Shell sends, whatever sends it. It answers Shortcuts, so the shortcut asks and the helper reads the answer; `Reddit`, `tests/test_reddit.py` |
 | iOS's share sheet gives Reddit links in the short `/s/` form, which yt-dlp's Reddit code does not recognise (1.7.0) | yt-dlp tried the link as an unknown site | The browser follows the short link as a visitor's would; `RedditLinks` in `tests/test_reddit_js.py` |
 | gallery-dl and yt-dlp set each file's date to its upload date (1.8.0, an e621 pool) | The helper put files in order by date, so a pool was saved out of order | Dating is turned off and the tool's own order is used; the stand-in tools now date files the same way; `LargeDownloads.test_everything_arrives_in_the_links_order` |
 

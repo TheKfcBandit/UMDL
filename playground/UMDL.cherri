@@ -42,7 +42,7 @@
 // Keep in step with version.json. The protocol number only changes when the
 // payload or callback format does.
 @umdlVersion = "2.0.0"
-@protocol = "12"
+@protocol = "13"
 
 @shared = "{ShortcutInput}"
 @link = ""
@@ -841,7 +841,48 @@ if @needsHelper == "1" {
     }
 }
 
-const payload = {"v": "{@umdlVersion}", "p": "{@protocol}", "name": "UMDL", "url": "{@link}", "mode": "{@runMode}", "items": "{@runItems}", "convert": "{@runConvert}", "soft": "{@runSoft}", "force_update": "{@forceUpdate}", "cfg": {"album": "{@cfgAlbum}", "dest": "{@cfgDest}", "convert": "{@cfgConvert}", "threshold": "{@cfgThreshold}", "after": "{@cfgAfter}", "res": "{@cfgRes}", "fps": "{@cfgFps}"}}
+// Reddit answers Shortcuts and nothing else on the phone, so a Reddit post is
+// read here: the link is followed to the post, Reddit is asked about it, and
+// the answer is left in a-Shell's folder for the helper. A link to a comment
+// asks about the comment too, for pictures posted in comments.
+@pageIds = ""
+if @toolCmd == "run" {
+    @isReddit = "0"
+    if @link contains "reddit.com/" {
+        @isReddit = "1"
+    }
+    if @link contains "://redd.it/" {
+        @isReddit = "1"
+    }
+    if @isReddit == "1" {
+        const redditExpanded = expandURL(@link)
+        @redditURL = "{redditExpanded}"
+        if @link contains "://redd.it/" {
+            @redditURL = replaceText("://redd.it/", "://redd.it/comments/", @redditURL)
+        }
+        if @redditURL contains "/comments/" {
+            const postMatch = matchText("/comments/([A-Za-z0-9]+)", @redditURL)
+            const postId = getMatchGroup(postMatch, 1)
+            @pageIds = "t3_{postId}"
+            if @redditURL contains "/comment/" {
+                const commentMatch = matchText("/comment/([A-Za-z0-9]+)", @redditURL)
+                const commentId = getMatchGroup(commentMatch, 1)
+                @pageIds = "{@pageIds},t1_{commentId}"
+            }
+            const redditAnswer = downloadURL("https://old.reddit.com/api/info.json?id={@pageIds}")
+            const redditText = text("{redditAnswer}")
+            const redditBlob = base64Encode(redditText, "None")
+            rawAction("AsheKube.app.a-Shell.ExecuteCommandIntent", {
+                "command": "dash -c 'W=\"$HOME/Documents/UMDL\"; mkdir -p $W; echo {redditBlob} > $W/page.b64'",
+                "openWindow": "close",
+                "keepGoing": true,
+                "ShowWhenRun": false
+            })
+        }
+    }
+}
+
+const payload = {"v": "{@umdlVersion}", "p": "{@protocol}", "name": "UMDL", "url": "{@link}", "page": "{@pageIds}", "mode": "{@runMode}", "items": "{@runItems}", "convert": "{@runConvert}", "soft": "{@runSoft}", "force_update": "{@forceUpdate}", "cfg": {"album": "{@cfgAlbum}", "dest": "{@cfgDest}", "convert": "{@cfgConvert}", "threshold": "{@cfgThreshold}", "after": "{@cfgAfter}", "res": "{@cfgRes}", "fps": "{@cfgFps}"}}
 const payloadText = text("{payload}")
 const payloadBlob = base64Encode(payloadText, "None")
 @blob = "{payloadBlob}"

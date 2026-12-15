@@ -139,6 +139,9 @@ class World:
         self.ui = []          # scripted answers: ("menu"|"list"|"ask", text)
         self.events = []      # everything the user would see or that left the shortcut
         self.commands = []    # (openWindow, command text)
+        self.redirects = {}   # where "Expand URL" lands: address -> address
+        self.pages = {}       # what "Get Contents of URL" is answered: address -> text
+        self.fetched = []     # what Shortcuts itself asked the network for, in order
         self.helper_runs = [] # (command, decoded payload)
         self.callbacks = []   # callback texts waiting to re-run the shortcut
         self.helper_output = ""
@@ -216,14 +219,6 @@ class World:
             return []
         with open(path) as handle:
             return handle.read().splitlines()
-
-    def browser_page(self):
-        """The page the web view is left on, or None if it was never used."""
-        path = os.path.join(self.home, ".fake-browser.json")
-        if not os.path.exists(path):
-            return None
-        with open(path) as handle:
-            return json.load(handle)["href"]
 
     def direct_links(self):
         """Direct file links handed to gallery-dl, one entry per run."""
@@ -424,7 +419,7 @@ class World:
             return
         self.helper_runs.append((command, json.loads(base64.b64decode(blob))))
         # The helper starts "python -m gallery_dl" by name, so "python" must resolve.
-        env = self.env(UMDL_SIM_WINDOW="open", UMDL_SIGNIN_WAIT="1", UMDL_BROWSER_WAIT="2")
+        env = self.env(UMDL_SIM_WINDOW="open", UMDL_SIGNIN_WAIT="1")
         shim = os.path.join(self.home, "shim")
         os.makedirs(shim, exist_ok=True)
         if not os.path.exists(os.path.join(shim, "python")):
@@ -732,6 +727,16 @@ class Run:
             if p.get("WFBase64LineBreakMode") != "None":
                 raise SimError("base64 with line breaks would break the command line")
             return base64.b64encode(as_text(value).encode("utf-8")).decode("ascii")
+        if name == "url.expand":
+            address = as_text(get("URL"))
+            world.fetched.append("expand " + address)
+            return world.redirects.get(address, address)
+        if name == "downloadurl":
+            address = as_text(get("WFURL"))
+            if p.get("WFHTTPMethod", "GET") != "GET" or address not in world.pages:
+                raise SimError("Shortcuts would fetch something the test did not expect: %r" % address)
+            world.fetched.append("get " + address)
+            return world.pages[address]
         if name == "detect.link":
             return re.findall(r"https?://[^\s<>\"']+", as_text(get("WFInput")))
         if name == "getitemfromlist":

@@ -20,6 +20,7 @@ Project: https://github.com/TheKfcBandit/UMDL   Licence: MIT
 import base64
 import copy
 import hashlib
+import html
 import importlib
 import importlib.util
 import itertools
@@ -39,7 +40,7 @@ import urllib.parse
 
 HELPER_VERSION = "2.0.0"
 # Bumped only when the payload/callback format changes incompatibly.
-PROTOCOL = 12
+PROTOCOL = 13
 
 REPO = "TheKfcBandit/UMDL"
 # The branch this helper and its shortcut are fetched from. "main" once v2 is merged.
@@ -1507,98 +1508,127 @@ def gallery_attempt(ctx, extra, links=None):
     return files
 
 
-# ------------------------------------------------ Reddit through the browser
+# ------------------------------------------------------------------ Reddit
 #
 # In October 2026 Reddit closed the data pages (".json") that yt-dlp and
-# gallery-dl read, for everyone: they answer "You've been blocked by network
-# security" whatever the network, signed in or not, even to a browser. What
-# Reddit still serves is the post's own page, to a browser that runs its
-# scripts. a-Shell has one: the web view that "Sign in" uses, which
-# jsc can drive. So the helper opens the post there, as a visitor would, reads
-# where its media is from the page, and hands those links to the download
-# tools. Cookies never leave the browser.
+# gallery-dl read, and it answers a-Shell with its block page whatever a-Shell
+# asks and however: the tools, curl, and its browser alike. What it does
+# answer on the same phone is Shortcuts' own "Get Contents of URL", asked for
+#     https://old.reddit.com/api/info.json?id=t3_<post id>
+# So for a Reddit link the shortcut fetches that, hands the answer over as the
+# file page.b64, and the helper reads the post out of it. The media is then
+# fetched by the download tools from Reddit's media hosts.
 
 def is_reddit(url):
     host = hostname(url)
     return host in ("reddit.com", "redd.it") or host.endswith(".reddit.com")
 
 
-def reddit_page(url):
-    """The address of a post's page on www.reddit.com, share links included."""
-    parts = urllib.parse.urlsplit(url)
-    path = "/comments" + parts.path if hostname(url) == "redd.it" else parts.path
-    return "https://www.reddit.com" + urllib.parse.quote(path, safe="/%")
+PAGE_FILE = os.path.join(WORKSPACE, "page.b64")
+IMAGE_TYPES = {"image/jpg": "jpg", "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif",
+               "image/webp": "webp"}
 
 
-# Defines umdlRead(html): what the post element of a Reddit page says about
-# its media. `html` is the element as the browser writes it out. Returns JSON:
-#   {"id", "title", "type", "umdl": [kind, value]}
-# with kind "video" (a manifest link), "files" (direct links), "link" (another
-# site's address) or "none".
-REDDIT_READ = r"""
-function umdlRead(html) {
-  var tag = html.slice(0, html.indexOf(">") + 1);
-  var attr = function (name) {
-    var m = tag.match(new RegExp("\\s" + name + '="([^"]*)"'));
-    return !m ? "" : m[1].replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'")
-                         .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-  };
-  var seen = {id: attr("id").replace(/^t3_/, ""), title: attr("post-title"),
-              type: attr("post-type"), umdl: ["none", ""]};
-  var href = attr("content-href");
-  var video = (href + " " + html).match(/https:\/\/v\.redd\.it\/([A-Za-z0-9]+)/);
-  var files = [], had = {}, each;
-  var image = /https:\/\/(?:i|preview)\.redd\.it\/([A-Za-z0-9_-]+\.(?:jpe?g|png|gif|webp))/g;
-  while ((each = image.exec(href + " " + html))) {
-    // The preview host serves resized copies, sometimes under a longer name;
-    // the same name on i.redd.it is the original.
-    var name = each[1].replace(/^.*-v\d+-/, "");
-    if (!had[name]) { had[name] = 1; files.push("https://i.redd.it/" + name); }
-  }
-  if (video) {
-    seen.umdl = ["video", "https://v.redd.it/" + video[1] + "/DASHPlaylist.mpd"];
-  } else if (files.length) {
-    seen.umdl = ["files", files];
-  } else if (/^https?:\/\//.test(href) && !/^https?:\/\/([a-z0-9-]+\.)?(reddit\.com|redd\.it)\//.test(href)) {
-    seen.umdl = ["link", href];
-  }
-  // Plain ASCII, so nothing between here and Python can garble it.
-  return JSON.stringify(seen).replace(/[\u007f-\uffff]/g, function (c) {
-    return "\\u" + ("0000" + c.charCodeAt(0).toString(16)).slice(-4);
-  });
-}
-"""
+def reddit_listing(ctx):
+    """What the shortcut fetched for this link, as text. It is kept with the
+    job, so a job that is resumed does not need it fetched again."""
+    kept = os.path.join(ctx["dir"], "reddit.json")
+    wanted = str(ctx.get("page") or "")
+    try:
+        with open(PAGE_FILE, "rb") as handle:
+            text = base64.b64decode(handle.read().strip() or b"", validate=False).decode("utf-8", "replace")
+    except (OSError, ValueError):
+        text = ""
+    first = wanted.split(",")[0][3:]
+    if text and first and ('"%s"' % first in text or '"children"' not in text):
+        # This link's answer, or Reddit's refusal, which names no post.
+        try:
+            with open(kept, "w", encoding="utf-8") as handle:
+                handle.write(text)
+        except OSError:
+            pass
+        return text
+    try:
+        with open(kept, encoding="utf-8") as handle:
+            return handle.read()
+    except OSError:
+        return ""
 
-# Asks Reddit for the post's page, from a page of the site. If the post is in
-# the answer it is read there and then. If not, the answer is put on show in
-# the browser under the post's address: when it is one of Reddit's "checking
-# your browser" pages, its script can then run and load the post itself.
-# a-Shell's web view drops any page Reddit sends with an error status, so
-# simply going to the post would show nothing and say nothing.
-REDDIT_OPEN = """
-window.__umdlPage = "";
-fetch(%s, {credentials: "include",
-           headers: {"Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}})
-  .then(function (answer) { return answer.text().then(function (text) {
-    var from = text.indexOf("<shreddit-post"), to = text.indexOf("</shreddit-post>");
-    if (from >= 0) { window.__umdlPage = "OK " + umdlRead(text.slice(from, to < 0 ? text.length : to)); return; }
-    window.__umdlPage = "HTTP " + answer.status;
-    try { history.replaceState(null, "", answer.url); } catch (e) {}
-    document.open(); document.write(text); document.close();
-  }); })
-  .catch(function (e) { window.__umdlPage = "ERR " + e; });
-"""
 
-# What the browser has right now: "OK <json>" once the post has been read, and
-# until then "AT <address> | <state> | <Reddit's answer> | <title> | <first words>".
-REDDIT_LOOK = """(function () {
-  if (String(window.__umdlPage || "").indexOf("OK ") === 0) { return window.__umdlPage; }
-  var post = document.querySelector("shreddit-post");
-  if (post) { return "OK " + umdlRead(post.outerHTML); }
-  var words = document.body ? String(document.body.innerText || "").replace(/\\s+/g, " ").trim() : "";
-  return "AT " + location.href + " | " + document.readyState + " | " + (window.__umdlPage || "no answer yet") +
-         " | " + document.title + " | " + words.slice(0, 160);
-})()"""
+def html_text(value):
+    """Reddit writes "&amp;" for "&" in titles and links."""
+    return html.unescape(str(value or "")).strip()
+
+
+def reddit_media(thing):
+    """The pictures listed in a post's or comment's `media_metadata`, as direct
+    links to the originals, in the order the gallery shows them."""
+    about = thing.get("media_metadata")
+    if not isinstance(about, dict):
+        return []
+    order = [str(item.get("media_id") or "") for item in ((thing.get("gallery_data") or {}).get("items") or [])
+             if isinstance(item, dict)]
+    links = []
+    for media_id in order or list(about):
+        entry = about.get(media_id)
+        if not isinstance(entry, dict) or entry.get("status", "valid") != "valid":
+            continue
+        ext = IMAGE_TYPES.get(str(entry.get("m") or "").lower())
+        if entry.get("e") == "AnimatedImage":
+            ext = "gif"
+        if ext and re.fullmatch(r"[A-Za-z0-9_-]+", media_id):
+            links.append("https://i.redd.it/%s.%s" % (media_id, ext))
+    return links
+
+
+def reddit_read(text):
+    """What Reddit's answer says about a post's media:
+        {"id", "title", "umdl": [kind, value]}
+    with kind "video" (a manifest link), "files" (direct links), "link"
+    (another site's address) or "none". A comment's own pictures win when the
+    link was to a comment."""
+    if BLOCKED.search(text[:2000]):
+        raise EngineError("Reddit blocked the request.")
+    try:
+        children = json.loads(text)["data"]["children"]
+        things = {str(child["data"].get("name") or ""): child["data"] for child in children
+                  if isinstance(child.get("data"), dict)}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise EngineError("Reddit did not show the post.")
+    post = next((thing for name, thing in things.items() if name.startswith("t3_")), None)
+    comment = next((thing for name, thing in things.items() if name.startswith("t1_")), None)
+    if post is None:
+        # Removed, private or quarantined: Reddit answers with an empty list.
+        raise EngineError("Reddit did not show the post.")
+    seen = {"id": str(post.get("id") or ""), "title": html_text(post.get("title")), "umdl": ["none", ""]}
+    if comment is not None and reddit_media(comment):
+        seen["umdl"] = ["files", reddit_media(comment)]
+        return seen
+    # A crosspost keeps its media with the post it came from.
+    origin = (post.get("crosspost_parent_list") or [None])[0]
+    for thing in (post, origin if isinstance(origin, dict) else None):
+        if thing is None:
+            continue
+        link = html_text(thing.get("url_overridden_by_dest") or thing.get("url"))
+        clip = ((thing.get("secure_media") or thing.get("media") or {}).get("reddit_video") or {})
+        video = re.search(r"https://v\.redd\.it/([A-Za-z0-9]+)",
+                          " ".join(str(clip.get(key) or "") for key in ("dash_url", "fallback_url", "hls_url"))
+                          + " " + link)
+        picture = re.match(r"https://(?:i|preview)\.redd\.it/(?:[^/?]*-v\d+-)?([A-Za-z0-9_-]+\.(?:jpe?g|png|gif|webp))",
+                           link)
+        if video:
+            seen["umdl"] = ["video", "https://v.redd.it/%s/DASHPlaylist.mpd" % video.group(1)]
+        elif reddit_media(thing):
+            seen["umdl"] = ["files", reddit_media(thing)]
+        elif picture:
+            seen["umdl"] = ["files", ["https://i.redd.it/" + picture.group(1)]]
+        elif re.match(r"https?://", link) and not is_reddit(link):
+            seen["umdl"] = ["link", link]
+        else:
+            continue
+        break
+    return seen
+
 
 BROWSER_WAIT = float(os.environ.get("UMDL_BROWSER_WAIT") or 40)
 
@@ -1673,50 +1703,14 @@ def browser_codecs():
         return ""
 
 
-def reddit_post_from_browser(url):
-    """Read a Reddit post through a-Shell's browser."""
-    here = browser_js("where", 'location.href + " " + history.length')
-    if not here:
-        raise EngineError("a-Shell's browser did not answer")
-    here, _, depth = here.rpartition(" ")
-    log("browser was at " + here[:80])
-    step = max(0.05, min(0.5, BROWSER_WAIT / 40.0))
-    seen = ""
-    try:
-        if urllib.parse.urlsplit(here).hostname != "www.reddit.com":
-            # A page of the site that runs nothing and belongs to no app: from
-            # there the post is asked for as the site itself would ask.
-            browser_js("go", '"going"', 'location.href = "https://www.reddit.com/robots.txt";')
-            deadline = time.time() + BROWSER_WAIT / 2
-            while time.time() < deadline:
-                time.sleep(step)
-                if browser_js("ready", "location.hostname") == "www.reddit.com":
-                    break
-            else:
-                raise EngineError("a-Shell's browser could not open reddit.com")
-        browser_js("open", '"asking"', REDDIT_READ + REDDIT_OPEN % json.dumps(reddit_page(url)))
-        deadline = time.time() + BROWSER_WAIT
-        while time.time() < deadline and not seen.startswith("OK ") and not BLOCKED.search(seen) and " | ERR " not in seen:
-            time.sleep(step)
-            seen = browser_js("look", REDDIT_LOOK, REDDIT_READ) or seen
-    finally:
-        # Back to where the browser was, however many pages Reddit put in between.
-        browser_js("back", '"back"', "if (history.length > %d) { history.go(%d - history.length); }"
-                   % (to_int(depth, 1), to_int(depth, 1)))
-    log("browser saw: " + (seen[:400] or "nothing"))
-    if seen.startswith("OK "):
-        try:
-            post = json.loads(seen[3:])
-            if isinstance(post, dict):
-                return post
-        except ValueError:
-            pass
-        raise EngineError("a-Shell's browser returned something unreadable")
-    if BLOCKED.search(seen):
-        raise EngineError("Reddit blocked a-Shell's browser.")
-    if not signed_in("reddit.com", read_cookie_store()):
-        raise EngineError("Reddit did not show the post. Sign in to Reddit.")
-    raise EngineError("Reddit did not show the post.")
+def reddit_post(ctx):
+    """The post behind a Reddit link, from what the shortcut fetched."""
+    text = reddit_listing(ctx)
+    log("reddit: asked for %s, answer %d characters: %s"
+        % (ctx.get("page") or "nothing", len(text), re.sub(r"\s+", " ", text[:160]) or "none"))
+    if not text:
+        raise EngineError("Reddit did not show the post.")
+    return reddit_read(text)
 
 
 def reddit_targets(post):
@@ -1728,12 +1722,12 @@ def reddit_targets(post):
     raise EngineError("No photo or video in this post.")
 
 
-def reddit_web_engine(ctx):
-    """Reddit: read the post in a-Shell's browser, then let the download tools
-    fetch the media it points to."""
+def reddit_engine(ctx):
+    """Reddit: read the post from what the shortcut fetched, then let the
+    download tools fetch the media it points to."""
     ui.start("Reading post")
     try:
-        post = reddit_post_from_browser(ctx["url"])
+        post = reddit_post(ctx)
         kind, target = reddit_targets(post)
     except EngineError:
         ui.fail()
@@ -1774,11 +1768,11 @@ def reddit_web_engine(ctx):
     return files
 
 
-ENGINES = {"ytdlp": ytdlp_engine, "gallery": gallery_engine, "redditweb": reddit_web_engine}
+ENGINES = {"ytdlp": ytdlp_engine, "gallery": gallery_engine, "reddit": reddit_engine}
 
 
 # Sites that are not read by the tools' own extractors: (test, what reads them).
-SOURCES = ((is_reddit, ["redditweb"]),)
+SOURCES = ((is_reddit, ["reddit"]),)
 
 
 def plan_engines(url):
@@ -2705,7 +2699,7 @@ def cmd_run(payload, blob):
     soft = str(payload.get("soft") or "")
     slow = "ask" if soft != "yes" and settings_from(cfg)["convert"] == "ask" else "go"
     ctx = {
-        "slow": slow,
+        "slow": slow, "page": str(payload.get("page") or ""),
         "url": url, "dir": folder, "mode": mode, "items": items, "threshold": threshold,
         "quality": quality, "album": str(cfg.get("album") or "Recents"),
         "titles": {}, "title": job["title"], "about": job.get("about", ""), "failed": job["failed"], "converted": job["converted"],
