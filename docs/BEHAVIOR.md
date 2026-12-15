@@ -373,7 +373,7 @@ The first time, iOS asks whether UMDL may connect to reddit.com; that is Shortcu
 
 Whatever Reddit answered, its first words go to the log (`Reddit.test_what_reddit_answered_is_written_to_the_log`), and one post's answer is never used for another link (`Reddit.test_one_posts_answer_is_never_used_for_another`).
 
-**Signed in to Reddit** (Sign in › Reddit), the shortcut's request carries that sign-in, so posts Reddit shows only to members can be read (`Reddit.test_signed_in_to_reddit_the_request_carries_the_sign_in`). The sign-in is made and kept in a-Shell; the helper leaves a copy of it for the shortcut in a hidden file in UMDL's folder, which is removed when you sign out (`Reddit.test_signing_out_takes_the_sign_in_back`). It is sent to reddit.com and nowhere else, and it is the only sign-in UMDL ever reads; the others are used by the download tools alone.
+**Signed in to Reddit** (Sign in › Reddit): Reddit is still asked plainly first, since that is the request known to be answered, and the sign-in is not sent (`Reddit.test_a_post_anyone_can_see_is_asked_for_without_the_sign_in`). Only when the post is not in the answer is the question asked once more with the sign-in, for posts Reddit shows only to members (`Reddit.test_a_post_for_members_is_asked_for_again_with_the_sign_in`); signed out, it is asked once (`Reddit.test_not_signed_in_a_post_for_members_is_asked_for_once`). The sign-in is made and kept in a-Shell; the helper leaves a copy of it for the shortcut in a hidden file in UMDL's folder, which is removed when you sign out (`Reddit.test_signing_out_takes_the_sign_in_back`). It is sent to reddit.com and nowhere else, and it is the only sign-in UMDL ever reads; the others are used by the download tools alone.
 
 ## Large downloads
 
@@ -514,7 +514,6 @@ gallery-dl 1.32.21
 ffmpeg n7.0-2875-g991ecfec60
 Converts with: hevc_videotoolbox, h264_videotoolbox
 AV1: preferred over VP9
-Web view: VP9 decode in hardware yes, in software yes, HEVC encode in hardware yes
 Tools updated: 26 Nov 14:40
 
 Sign-ins
@@ -537,7 +536,7 @@ GitHub: reachable
 Last download: 26 Nov 18:15, saved 1, kept 0
 ```
 
-The values above are examples. "Converts with" lists the video encoders a-Shell's ffmpeg has, in the order UMDL tries them. "AV1" is the choice between AV1 and VP9 described under [Which version is downloaded](#which-version-is-downloaded): "preferred over VP9", or "off" with the reason. "Web view" is what a-Shell's browser says it can decode and encode by itself; nothing uses it yet, see [ARCHITECTURE.md](ARCHITECTURE.md#hardware-decoding-what-is-and-is-not-reachable). "Working files" and "Unfinished" describe the *Working* folder. When nothing has ever been stored, the sign-in section reads "No sign-ins are stored."
+The values above are examples. "Converts with" lists the video encoders a-Shell's ffmpeg has, in the order UMDL tries them. "AV1" is the choice between AV1 and VP9 described under [Which version is downloaded](#which-version-is-downloaded): "preferred over VP9", or "off" with the reason. "Working files" and "Unfinished" describe the *Working* folder. When nothing has ever been stored, the sign-in section reads "No sign-ins are stored."
 
 After the alert:
 
@@ -601,7 +600,6 @@ a-Shell runs commands for a shortcut in two ways. Background commands return the
 | Saving to Photos | By the helper | The system's Photos interface, called from Python |
 | Remove everything | By the helper | `pip uninstall` the download tools, delete the cookie store and `~/Documents/UMDL` |
 | Sign in | By the helper | `internalbrowser <address>`, then it watches the cookie store |
-| Reddit links, and Status | By the helper | `jsc <script>`, which runs a short script in a-Shell's web view |
 
 Every background command is run with a-Shell's "continue after an error" option. Without it, a-Shell reports a failed action and Shortcuts stops with "There was a problem running the shortcut", naming neither the action nor the reason (`Hygiene.test_background_commands_survive_a_failing_command`). The shortcut never asks a-Shell for a file.
 

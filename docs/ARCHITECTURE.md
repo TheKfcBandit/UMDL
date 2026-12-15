@@ -245,7 +245,7 @@ In the shortcut, for a link on `reddit.com` or `redd.it`:
 4. The answer, as base64, is written to `page.b64` in UMDL's folder by a background a-Shell command. It can be tens of kilobytes; a background command takes it whole, where the command that opens a-Shell travels as a link.
 5. The payload carries `page`, the ids that were asked about.
 
-When a-Shell is signed in to Reddit, the request in step 3 carries a `Cookie` header. The sign-in lives in a-Shell's cookie store, which Shortcuts cannot read, so every run of the helper keeps `.reddit` in step with it (`sync_reddit_key`): `reddit_session` and `token_v2` for `reddit.com`, unexpired, as one header line in base64. The shortcut reads the file with a background command just before the request. The value is never logged and never put in a payload or a callback.
+The request in step 3 is made plainly first, signed in or not: that is the request known to be answered, and on the test device a first request that carried the sign-in came back as a web page, not as data. Only when the post's id is not in the answer, and a-Shell is signed in to Reddit, is it made once more with a `Cookie` header; the payload's `signed` says whether that happened. The sign-in lives in a-Shell's cookie store, which Shortcuts cannot read, so every run of the helper keeps `.reddit` in step with it (`sync_reddit_key`): `reddit_session` and `token_v2` for `reddit.com`, unexpired, as one header line in base64. The shortcut reads the file with a background command just before the second request. The value is never logged and never put in a payload or a callback.
 
 In the helper, `reddit_listing()` takes `page.b64` only when it holds the post the payload names (or is plainly a refusal), and keeps a copy in the job's folder so a resumed job needs no second request. `reddit_read()` turns the answer into `{"id", "title", "umdl": [kind, value]}`:
 
@@ -271,7 +271,7 @@ A conversion reads the source and writes HEVC. Writing is always hardware (`hevc
 Routes round the VP9 limit that were looked at:
 
 - **AV1 instead.** Done: `plan_versions` takes AV1 over VP9 at the same size and frame rate. YouTube has AV1 for most 4K videos; the slow case is left to those it has only in VP9.
-- **WebKit's decoder, through WebCodecs.** WebKit's own processes hold the permission a-Shell lacks, and Safari has had `VideoDecoder` and `VideoEncoder` since 16.4, VP9 included. a-Shell's web view could in principle decode VP9 and encode HEVC itself, with a demuxer and an MP4 writer in JavaScript and the file passed through `jsc` in pieces. That is a transcoder of its own, and it would lose 10-bit HDR unless the encoder there accepts it. Before any of that, one fact is needed: whether the web view decodes VP9 in hardware on a given phone. Status now asks it (`CODEC_PROBE`, the "Web view" line).
+- **WebKit's decoder, through WebCodecs.** WebKit's own processes hold the permission a-Shell lacks, and Safari has had `VideoDecoder` and `VideoEncoder` since 16.4, VP9 included. a-Shell's web view could in principle decode VP9 and encode HEVC itself, with a demuxer and an MP4 writer in JavaScript and the file passed through `jsc` in pieces. That is a transcoder of its own, and it would lose 10-bit HDR unless the encoder there accepts it. Not built. A probe that asked the web view what it decodes was removed in v2: on iOS 27.2 `jsc` returns nothing a script evaluates to, so the probe never answered and only left an error in the log.
 - **AVFoundation from Python.** Same decoder, same entitlement.
 - **Not converting.** **Save to › Files**, or **Conversion › Never**.
 
@@ -289,7 +289,7 @@ In a stand-alone runtime this creates a variable. In a web view `globalThis` is 
 
 `tame_solver()` wraps the method of yt-dlp that assembles the script (`EJSBaseJCP._construct_stdin`) and, for a runtime whose name says it is a web view, renames the target of such assignments to `umdlLocation`. Reads of `location` are untouched. The player code then sees the web view's real location, `about:blank`, which is also what it saw before: the navigation was asynchronous and the challenges were solved before it took effect. If a later yt-dlp moves that method, the wrap finds nothing, says so in the log, and changes nothing.
 
-The same hazard applies to any script UMDL itself runs in a-Shell's web view, which is why the Reddit route enters the site through `robots.txt` first; that step did not start the Reddit app on the test device.
+The same hazard applies to any script UMDL itself runs in a-Shell's web view. UMDL runs none now.
 
 ## Staying current
 

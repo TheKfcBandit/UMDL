@@ -1673,85 +1673,21 @@ def reddit_read(text):
     return seen
 
 
-BROWSER_WAIT = float(os.environ.get("UMDL_BROWSER_WAIT") or 40)
-
-
-def browser_script(expression, before=""):
-    """JavaScript that runs `before`, then reports `expression` as text.
-
-    The value is sent through the channel a-Shell gives page scripts for
-    printing, and the script itself evaluates to nothing: on iOS 27.2 jsc
-    refuses to hand back even a plain string ("a result of an unsupported
-    type").
-    """
-    return before + '''
-(function () {
-  var out = "";
-  try { out = String(%s); } catch (e) { out = ""; }
-  try { window.webkit.messageHandlers.aShell.postMessage("print:" + out + "\\n"); } catch (e) {}
-})();
-void 0;
-''' % expression
-
-
-def browser_js(name, expression, before=""):
-    """Run JavaScript in a-Shell's web view and return one value as text."""
-    path = os.path.join(WORKSPACE, "web-%s.js" % name)
-    try:
-        with open(path, "w", encoding="utf-8") as handle:
-            handle.write(browser_script(expression, before))
-        code, out, err = run_cmd(["jsc", path])
-    finally:
-        remove(path)
-    if err.strip():
-        log("browser %s: %s" % (name, err.strip()[:200]))
-    lines = [line for line in (out or "").splitlines() if line.strip()]
-    return lines[-1].strip() if lines else ""
-
-
-# What a-Shell's web view can decode and encode by itself. WebKit holds the
-# permission for VP9 that a-Shell lacks, so this is the one place hardware VP9
-# decoding could come from. Asked for Status only; nothing depends on it yet.
-CODEC_PROBE = """
-window.__umdlCodecs = "";
-(async function () {
-  if (typeof VideoDecoder === "undefined" || typeof VideoEncoder === "undefined") {
-    window.__umdlCodecs = "no WebCodecs"; return;
-  }
-  var out = [];
-  var ask = async function (label, kind, config, how) {
-    try {
-      var answer = await kind.isConfigSupported(Object.assign({hardwareAcceleration: how}, config));
-      out.push(label + " " + (answer && answer.supported ? "yes" : "no"));
-    } catch (e) { out.push(label + " error"); }
-    window.__umdlCodecs = out.join(", ");
-  };
-  var vp9 = {codec: "vp09.00.51.08", codedWidth: 3840, codedHeight: 2160};
-  var hevc = {codec: "hvc1.1.6.L153.B0", width: 3840, height: 2160, bitrate: 30000000, framerate: 60};
-  await ask("VP9 decode in hardware", VideoDecoder, vp9, "prefer-hardware");
-  await ask("in software", VideoDecoder, vp9, "prefer-software");
-  await ask("HEVC encode in hardware", VideoEncoder, hevc, "prefer-hardware");
-})();
-"""
-
-
-def browser_codecs():
-    """One line for Status, or nothing when the web view does not answer."""
-    try:
-        if browser_js("codecs", '"asked"', CODEC_PROBE) != "asked":
-            return ""
-        time.sleep(min(1.0, BROWSER_WAIT / 40.0))
-        return browser_js("codecs", 'window.__umdlCodecs || ""')[:120]
-    except Exception:
-        return ""
-
-
 def reddit_post(ctx):
     """The post behind a Reddit link, from what the shortcut fetched."""
     text = reddit_listing(ctx)
-    log("reddit: asked for %s, signed in %s, answer %d characters: %s"
-        % (ctx.get("page") or "nothing", "yes" if os.path.exists(KEY_FILE) else "no", len(text),
-           re.sub(r"\s+", " ", text[:160]) or "none"))
+    log("reddit: asked for %s, signed in %s, sign-in sent %s, answer %d characters: %s"
+        % (ctx.get("page") or "nothing", "yes" if os.path.exists(KEY_FILE) else "no",
+           ctx.get("signed") or "no", len(text), re.sub(r"\s+", " ", text[:300]) or "none"))
+    if ctx.get("signed") == "yes":
+        # What the plain request had been answered, before the sign-in was sent.
+        try:
+            with open(os.path.join(WORKSPACE, "page0.b64"), "rb") as handle:
+                plain = base64.b64decode(handle.read().strip() or b"", validate=False).decode("utf-8", "replace")
+            log("reddit: the plain request was answered %d characters: %s"
+                % (len(plain), re.sub(r"\s+", " ", plain[:300]) or "none"))
+        except (OSError, ValueError):
+            pass
     if not text:
         raise EngineError("Reddit did not show the post.")
     return reddit_read(text)
@@ -2743,7 +2679,7 @@ def cmd_run(payload, blob):
     soft = str(payload.get("soft") or "")
     slow = "ask" if soft != "yes" and settings_from(cfg)["convert"] == "ask" else "go"
     ctx = {
-        "slow": slow, "page": str(payload.get("page") or ""),
+        "slow": slow, "page": str(payload.get("page") or ""), "signed": str(payload.get("signed") or ""),
         "url": url, "dir": folder, "mode": mode, "items": items, "threshold": threshold,
         "quality": quality, "album": str(cfg.get("album") or "Recents"),
         "titles": {}, "title": job["title"], "about": job.get("about", ""), "failed": job["failed"], "converted": job["converted"],
@@ -2858,9 +2794,6 @@ def status_text(payload):
     usable = [name for name in ("hevc_videotoolbox", "h264_videotoolbox", "libx264") if name in encoders()]
     lines.append("Converts with: %s" % (", ".join(usable) if usable else "no encoder found"))
     lines.append("AV1: " + av1_verdict()[1])
-    in_browser = browser_codecs()
-    if in_browser:
-        lines.append("Web view: " + in_browser)
     checked = float(state.get("tools_checked", 0) or 0)
     lines.append("Tools updated: %s" % (time.strftime("%d %b %H:%M", time.localtime(checked))
                                              if checked > DAY else "never"))

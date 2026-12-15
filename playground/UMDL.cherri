@@ -46,7 +46,7 @@
 // Changes with every change to the helper (a test keeps it in step: "make stamp").
 // A shortcut whose stamp differs from the one its helper was fetched for fetches
 // the helper again, so a new build never talks to an old helper.
-@helperStamp = "0e56e73e"
+@helperStamp = "b06e1b30"
 @helperMark = "{@umdlVersion}-{@helperStamp}"
 @forceHelper = "0"
 
@@ -871,6 +871,7 @@ if @needsHelper == "1" {
 // the answer is left in a-Shell's folder for the helper. A link to a comment
 // asks about the comment too, for pictures posted in comments.
 @pageIds = ""
+@pageSigned = ""
 if @toolCmd == "run" {
     @isReddit = "0"
     if @link contains "reddit.com/" {
@@ -894,27 +895,40 @@ if @toolCmd == "run" {
                 const commentId = getMatchGroup(commentMatch, 1)
                 @pageIds = "{@pageIds},t1_{commentId}"
             }
-            // Signed in to Reddit in a-Shell: the helper leaves that sign-in for this
-            // request, so posts Reddit shows only to members can be read. It goes
-            // to reddit.com and nowhere else.
-            const redditKeyRead = rawAction("AsheKube.app.a-Shell.ExecuteCommandIntent", {
-                "command": "dash -c 'K=\"$HOME/Documents/UMDL/.reddit\"; if [ -f $K ]; then echo \"RK:$(cat $K):END\"; fi; echo DONE'",
-                "openWindow": "close",
-                "keepGoing": true,
-                "ShowWhenRun": false
-            })
-            @redditKeyState = "{redditKeyRead}"
-            @redditText = ""
-            if @redditKeyState contains "RK:" {
-                const keyMatch = matchText("RK:(\\S+):END", @redditKeyState)
-                const keyGroup = getMatchGroup(keyMatch, 1)
-                @redditKeyBlob = "{keyGroup}"
-                const keyData = base64Decode(@redditKeyBlob)
-                const redditSigned = downloadURL("https://old.reddit.com/api/info.json?id={@pageIds}", {"Cookie": "{keyData}"})
-                @redditText = "{redditSigned}"
-            } else {
-                const redditAnswer = downloadURL("https://old.reddit.com/api/info.json?id={@pageIds}")
-                @redditText = "{redditAnswer}"
+            // Asked plainly first: that is the request known to be answered.
+            const redditAnswer = downloadURL("https://old.reddit.com/api/info.json?id={@pageIds}")
+            @redditText = "{redditAnswer}"
+            @pageSigned = "no"
+            @postIdText = "{postId}"
+            if @redditText !contains @postIdText {
+                // The post is not in the answer. Signed in to Reddit in a-Shell, the
+                // helper has left that sign-in here, and the question is asked once
+                // more with it: Reddit shows some posts only to members. The sign-in
+                // goes to reddit.com and nowhere else.
+                const redditKeyRead = rawAction("AsheKube.app.a-Shell.ExecuteCommandIntent", {
+                    "command": "dash -c 'K=\"$HOME/Documents/UMDL/.reddit\"; if [ -f $K ]; then echo \"RK:$(cat $K):END\"; fi; echo DONE'",
+                    "openWindow": "close",
+                    "keepGoing": true,
+                    "ShowWhenRun": false
+                })
+                @redditKeyState = "{redditKeyRead}"
+                if @redditKeyState contains "RK:" {
+                    const keyMatch = matchText("RK:(\\S+):END", @redditKeyState)
+                    const keyGroup = getMatchGroup(keyMatch, 1)
+                    @redditKeyBlob = "{keyGroup}"
+                    const keyData = base64Decode(@redditKeyBlob)
+                    // The plain answer is kept beside the other one, for the log.
+                    const plainBlob = base64Encode(@redditText, "None")
+                    rawAction("AsheKube.app.a-Shell.ExecuteCommandIntent", {
+                        "command": "dash -c 'echo {plainBlob} > $HOME/Documents/UMDL/page0.b64'",
+                        "openWindow": "close",
+                        "keepGoing": true,
+                        "ShowWhenRun": false
+                    })
+                    const redditSigned = downloadURL("https://old.reddit.com/api/info.json?id={@pageIds}", {"Cookie": "{keyData}"})
+                    @redditText = "{redditSigned}"
+                    @pageSigned = "yes"
+                }
             }
             const redditBlob = base64Encode(@redditText, "None")
             rawAction("AsheKube.app.a-Shell.ExecuteCommandIntent", {
@@ -927,7 +941,7 @@ if @toolCmd == "run" {
     }
 }
 
-const payload = {"v": "{@umdlVersion}", "p": "{@protocol}", "name": "UMDL", "url": "{@link}", "page": "{@pageIds}", "mode": "{@runMode}", "items": "{@runItems}", "convert": "{@runConvert}", "soft": "{@runSoft}", "force_update": "{@forceUpdate}", "cfg": {"album": "{@cfgAlbum}", "dest": "{@cfgDest}", "convert": "{@cfgConvert}", "threshold": "{@cfgThreshold}", "after": "{@cfgAfter}", "res": "{@cfgRes}", "fps": "{@cfgFps}"}}
+const payload = {"v": "{@umdlVersion}", "p": "{@protocol}", "name": "UMDL", "url": "{@link}", "page": "{@pageIds}", "signed": "{@pageSigned}", "mode": "{@runMode}", "items": "{@runItems}", "convert": "{@runConvert}", "soft": "{@runSoft}", "force_update": "{@forceUpdate}", "cfg": {"album": "{@cfgAlbum}", "dest": "{@cfgDest}", "convert": "{@cfgConvert}", "threshold": "{@cfgThreshold}", "after": "{@cfgAfter}", "res": "{@cfgRes}", "fps": "{@cfgFps}"}}
 const payloadText = text("{payload}")
 const payloadBlob = base64Encode(payloadText, "None")
 @blob = "{payloadBlob}"

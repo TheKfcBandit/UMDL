@@ -140,7 +140,8 @@ class World:
         self.events = []      # everything the user would see or that left the shortcut
         self.commands = []    # (openWindow, command text)
         self.redirects = {}   # where "Expand URL" lands: address -> address
-        self.pages = {}       # what "Get Contents of URL" is answered: address -> text
+        self.pages = {}       # what "Get Contents of URL" is answered: address -> text,
+                              # or (text for anyone, text for a signed-in member)
         self.fetched = []     # what Shortcuts itself asked the network for, in order
         self.sent = []        # the headers of each "Get Contents of URL"
         self.helper_runs = [] # (command, decoded payload)
@@ -746,7 +747,10 @@ class Run:
             world.fetched.append("get " + address)
             headers = as_dict(get("WFHTTPHeaders")) or {}
             world.sent.append({str(k): as_text(v) for k, v in headers.items()})
-            return world.pages[address]
+            answer = world.pages[address]
+            if isinstance(answer, tuple):      # (to anyone, to a signed-in member)
+                answer = answer[1 if "Cookie" in headers else 0]
+            return answer
         if name == "detect.link":
             return re.findall(r"https?://[^\s<>\"']+", as_text(get("WFInput")))
         if name == "getitemfromlist":

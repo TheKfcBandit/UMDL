@@ -559,22 +559,41 @@ class Reddit(Flow):
         self.assertEqual(w.direct_links()[-1], ["https://i.redd.it/img01.jpg", "https://i.redd.it/img02.jpg"])
         self.assertEqual(len(w.photos), 2)
 
-    def test_signed_in_to_reddit_the_request_carries_the_sign_in(self):
+    def test_a_post_anyone_can_see_is_asked_for_without_the_sign_in(self):
+        # Signed in or not, the plain request comes first: it is the one known to work.
         w = self.world
         w.install(CONFIG)
-        self.reddit(w, reddit_posts.gallery(1))
-        w.share(self.SHARE)                                   # signed out: a plain request
+        w.set_cookies([(".reddit.com", "reddit_session")])
+        self.reddit(w, (reddit_posts.gallery(1), reddit_posts.BLOCK))
+        w.share(self.SHARE)
         self.assertEqual(w.sent, [{}])
-        self.assertFalse(os.path.exists(os.path.join(w.workspace, ".reddit")))
+        self.assertEqual(len(w.photos), 1)
+        self.assertEqual(w.helper_runs[-1][1]["signed"], "no")
+
+    def test_a_post_for_members_is_asked_for_again_with_the_sign_in(self):
+        w = self.world
+        w.install(CONFIG)
         w.set_cookies([(".reddit.com", "reddit_session"), (".reddit.com", "loid"), (".instagram.com", "sessionid")])
         w.script(("list", "Status"), ("menu", "Done"))
         w.run()                                               # any run of the helper notices the sign-in
+        self.reddit(w, (reddit_posts.EMPTY, reddit_posts.gallery(2)))
         w.share(self.SHARE)
-        self.assertEqual(w.sent[-1], {"Cookie": "reddit_session=value"})     # Reddit's own, nothing else's
+        self.assertEqual(w.sent, [{}, {"Cookie": "reddit_session=value"}])   # Reddit's own, nothing else's
         self.assertEqual(len(w.photos), 2)
+        self.assertEqual(w.helper_runs[-1][1]["signed"], "yes")
         log = WithVersions.log_of(w)
-        self.assertIn("signed in yes", log)
+        self.assertIn("sign-in sent yes", log)
+        self.assertIn('the plain request was answered %d characters: {"kind": "Listing"' % len(reddit_posts.EMPTY), log)
         self.assertNotIn("reddit_session=", log + json.dumps(w.callbacks) + json.dumps([p for _, p in w.helper_runs]))
+
+    def test_not_signed_in_a_post_for_members_is_asked_for_once(self):
+        w = self.world
+        w.install(CONFIG)
+        self.reddit(w, (reddit_posts.EMPTY, reddit_posts.gallery(2)))
+        w.script(("menu", "Cancel"))
+        w.share(self.SHARE)
+        self.assertEqual(w.sent, [{}])
+        self.assertIn("Reddit did not show the post.", w.seen("menu")[0][1])
 
     def test_signing_out_takes_the_sign_in_back(self):
         w = self.world
@@ -593,7 +612,7 @@ class Reddit(Flow):
         self.reddit(w, reddit_posts.BLOCK)
         w.script(("menu", "Cancel"))
         w.share(self.SHARE)
-        self.assertIn("reddit: asked for t3_1gal, signed in no, answer", WithVersions.log_of(w))
+        self.assertIn("reddit: asked for t3_1gal, signed in no, sign-in sent no, answer", WithVersions.log_of(w))
         self.assertIn("You've been blocked by network security", WithVersions.log_of(w))
 
     def test_a_block_is_reported_as_reddits(self):
