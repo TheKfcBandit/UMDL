@@ -348,6 +348,8 @@ flowchart TD
     I -- "yes" --> G["Shortcuts asks old.reddit.com about the post, and the comment if the link is to one"]
     G --> H["The answer is left in a-Shell's folder; a-Shell opens"]
     H --> M{"What does the answer hold?"}
+    M -- "Reddit's age page, first time" --> Q(["Mature content: I am over 18?"])
+    Q -- "yes" --> G
     M -- "Reddit's block page" --> F2(["Download failed: Reddit blocked the request."])
     M -- "no post" --> F
     M -- "a video" --> Y["yt-dlp fetches it from v.redd.it"] --> S(["Saved under the post's title"])
@@ -372,6 +374,23 @@ The first time, iOS asks whether UMDL may connect to reddit.com; that is Shortcu
 | Any other site | Shortcuts fetches nothing; the link goes to a-Shell untouched | `Reddit.test_other_sites_are_not_fetched_by_shortcuts` |
 
 Whatever Reddit answered, its first words go to the log (`Reddit.test_what_reddit_answered_is_written_to_the_log`), and one post's answer is never used for another link (`Reddit.test_one_posts_answer_is_never_used_for_another`).
+
+### Mature content
+
+Reddit puts a page in front of a mature post that asks whether the visitor is over 18, and gives the shortcut that page in place of the post. UMDL passes the question on, once:
+
+> **Mature content**
+>
+> Reddit asks whether you are over 18.
+
+| Choice | Result | Test |
+|---|---|---|
+| 🔞 I am over 18 | Kept with the settings, and the post is asked for again with the mark Reddit's own page sets for a visitor who says yes (`over18=1`). Mature posts are not asked about again | `Reddit.test_a_mature_post_asks_once_whether_you_are_over_18` |
+| Cancel | Nothing is downloaded and nothing is kept | `Reddit.test_cancel_at_that_question_downloads_nothing_and_keeps_nothing` |
+
+The question comes before any sign-in is sent, signed in or not (`Reddit.test_signed_in_the_age_question_still_comes_before_the_sign_in`). Settings › Reset takes the answer back. When Reddit still shows a page and not the post, the post is for signed-in members: **Download failed**, "Reddit shows this post only to signed-in members." (`Reddit.test_a_post_reddit_keeps_for_members_says_so`).
+
+### Signed in
 
 **Signed in to Reddit** (Sign in › Reddit): Reddit is still asked plainly first, since that is the request known to be answered, and the sign-in is not sent (`Reddit.test_a_post_anyone_can_see_is_asked_for_without_the_sign_in`). Only when the post is not in the answer is the question asked once more with the sign-in, for posts Reddit shows only to members (`Reddit.test_a_post_for_members_is_asked_for_again_with_the_sign_in`); signed out, it is asked once (`Reddit.test_not_signed_in_a_post_for_members_is_asked_for_once`). The sign-in is made and kept in a-Shell; the helper leaves a copy of it for the shortcut in a hidden file in UMDL's folder, which is removed when you sign out (`Reddit.test_signing_out_takes_the_sign_in_back`). It is sent to reddit.com and nowhere else, and it is the only sign-in UMDL ever reads; the others are used by the download tools alone.
 

@@ -606,7 +606,7 @@ def classify_error(message):
     low = (message or "").lower()
     rules = (
         ("drm", ("drm",)),
-        ("auth", ("login", "log in", "sign in", "signed in", "cookies", "private",
+        ("auth", ("login", "log in", "sign in", "signed in", "signed-in", "cookies", "private",
                   "age-restricted", "confirm your age", "authenticat", "members-only",
                   "members only", "subscriber", "401", "403", "not authorized",
                   "unauthorized", "requires payment", "premium")),
@@ -1624,6 +1624,11 @@ def reddit_media(thing):
     return links
 
 
+class RedditWall(EngineError):
+    """Reddit answered with a page for a person, not with data: its "are you
+    over 18" page, or its request to sign in."""
+
+
 def reddit_read(text):
     """What Reddit's answer says about a post's media:
         {"id", "title", "umdl": [kind, value]}
@@ -1632,6 +1637,8 @@ def reddit_read(text):
     link was to a comment."""
     if BLOCKED.search(text[:2000]):
         raise EngineError("Reddit blocked the request.")
+    if not text.lstrip().startswith("{"):
+        raise RedditWall("Reddit did not show the post.")
     try:
         children = json.loads(text)["data"]["children"]
         things = {str(child["data"].get("name") or ""): child["data"] for child in children
@@ -1676,8 +1683,9 @@ def reddit_read(text):
 def reddit_post(ctx):
     """The post behind a Reddit link, from what the shortcut fetched."""
     text = reddit_listing(ctx)
-    log("reddit: asked for %s, signed in %s, sign-in sent %s, answer %d characters: %s"
-        % (ctx.get("page") or "nothing", "yes" if os.path.exists(KEY_FILE) else "no",
+    log("reddit: asked for %s, over 18 %s, signed in %s, sign-in sent %s, answer %d characters: %s"
+        % (ctx.get("page") or "nothing", "confirmed" if ctx.get("adult") == "1" else "not confirmed",
+           "yes" if os.path.exists(KEY_FILE) else "no",
            ctx.get("signed") or "no", len(text), re.sub(r"\s+", " ", text[:300]) or "none"))
     if ctx.get("signed") == "yes":
         # What the plain request had been answered, before the sign-in was sent.
@@ -1690,7 +1698,15 @@ def reddit_post(ctx):
             pass
     if not text:
         raise EngineError("Reddit did not show the post.")
-    return reddit_read(text)
+    try:
+        return reddit_read(text)
+    except RedditWall:
+        if ctx.get("adult") != "1":
+            # Reddit puts a page in front of mature posts that asks the visitor's
+            # age. The answer is the visitor's to give, once; the shortcut asks.
+            raise Stop({"t": "error", "kind": "mature", "url": ctx["url"],
+                        "msg": "Reddit asks whether you are over 18."})
+        raise EngineError("Reddit shows this post only to signed-in members.")
 
 
 def reddit_targets(post):
@@ -2680,6 +2696,7 @@ def cmd_run(payload, blob):
     slow = "ask" if soft != "yes" and settings_from(cfg)["convert"] == "ask" else "go"
     ctx = {
         "slow": slow, "page": str(payload.get("page") or ""), "signed": str(payload.get("signed") or ""),
+        "adult": str(cfg.get("adult") or ""),
         "url": url, "dir": folder, "mode": mode, "items": items, "threshold": threshold,
         "quality": quality, "album": str(cfg.get("album") or "Recents"),
         "titles": {}, "title": job["title"], "about": job.get("about", ""), "failed": job["failed"], "converted": job["converted"],

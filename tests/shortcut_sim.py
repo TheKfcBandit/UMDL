@@ -748,7 +748,9 @@ class Run:
             headers = as_dict(get("WFHTTPHeaders")) or {}
             world.sent.append({str(k): as_text(v) for k, v in headers.items()})
             answer = world.pages[address]
-            if isinstance(answer, tuple):      # (to anyone, to a signed-in member)
+            if callable(answer):               # decided by what the request carries
+                answer = answer(world.sent[-1])
+            elif isinstance(answer, tuple):    # (to anyone, to a signed-in member)
                 answer = answer[1 if "Cookie" in headers else 0]
             return answer
         if name == "detect.link":

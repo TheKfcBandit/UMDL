@@ -40,6 +40,7 @@ def find_plist():
 PLIST = find_plist()
 HAVE_DASH = shutil.which("dash") is not None
 CONFIG = {"album": "Clips", "dest": "photos", "convert": "ask", "threshold": "10", "after": "notify",
+          "adult": "",
           "res": "best", "fps": "best"}
 DEFAULTS = dict(CONFIG, album="UMDL")
 VIDEO = "https://video.test/watch/abc"
@@ -559,6 +560,60 @@ class Reddit(Flow):
         self.assertEqual(w.direct_links()[-1], ["https://i.redd.it/img01.jpg", "https://i.redd.it/img02.jpg"])
         self.assertEqual(len(w.photos), 2)
 
+    @staticmethod
+    def mature(post):
+        """Reddit's answer about a mature post: its age page, unless the request says over 18."""
+        return lambda headers: post if "over18=1" in headers.get("Cookie", "") else reddit_posts.WALL
+
+    def test_a_mature_post_asks_once_whether_you_are_over_18(self):
+        w = self.world
+        w.install(CONFIG)
+        self.reddit(w, self.mature(reddit_posts.gallery(2)))
+        w.script(("menu", "I am over 18"))
+        w.share(self.SHARE)
+        self.assertEqual(w.seen("menu")[0][1:3], ("Mature content\n\nReddit asks whether you are over 18.",
+                                                  ["🔞 I am over 18", "Cancel"]))
+        self.assertEqual(w.sent, [{}, {"Cookie": "over18=1"}])
+        self.assertEqual(len(w.photos), 2)
+        self.assertEqual(w.read_config()["adult"], "1")
+        w.share(self.SHARE)                                   # the answer is kept: not asked again
+        self.assertEqual(len(w.seen("menu")), 1)
+        self.assertEqual(w.sent[-1], {"Cookie": "over18=1"})
+        self.assertEqual(len(w.photos), 4)
+
+    def test_signed_in_the_age_question_still_comes_before_the_sign_in(self):
+        # The owner's phone on 15 Dec: signed in, a mature post. The sign-in was
+        # sent at once, Reddit blocked it, and the age page was never acted on.
+        w = self.world
+        w.install(CONFIG)
+        w.set_cookies([(".reddit.com", "reddit_session")])
+        self.reddit(w, lambda headers: (reddit_posts.BLOCK if "reddit_session" in headers.get("Cookie", "")
+                                        else reddit_posts.gallery(1) if "over18=1" in headers.get("Cookie", "")
+                                        else reddit_posts.WALL))
+        w.script(("menu", "I am over 18"))
+        w.share(self.SHARE)
+        self.assertEqual(w.seen("menu")[0][1], "Mature content\n\nReddit asks whether you are over 18.")
+        self.assertEqual(w.sent, [{}, {"Cookie": "over18=1"}])        # the sign-in was never sent
+        self.assertEqual(len(w.photos), 1)
+
+    def test_cancel_at_that_question_downloads_nothing_and_keeps_nothing(self):
+        w = self.world
+        w.install(CONFIG)
+        self.reddit(w, self.mature(reddit_posts.gallery(2)))
+        w.script(("menu", "Cancel"))
+        w.share(self.SHARE)
+        self.assertEqual(w.photos, [])
+        self.assertNotEqual(w.read_config().get("adult"), "1")
+
+    def test_a_post_reddit_keeps_for_members_says_so(self):
+        w = self.world
+        w.install(dict(CONFIG, adult="1"))
+        self.reddit(w, reddit_posts.WALL)                     # over 18 or not, Reddit wants a sign-in
+        w.script(("menu", "Cancel"))
+        w.share(self.SHARE)
+        self.assertEqual(w.seen("menu")[0][1], "Download failed\n\nReddit shows this post only to signed-in members."
+                                               "\n\nSign in, then retry.")
+
     def test_a_post_anyone_can_see_is_asked_for_without_the_sign_in(self):
         # Signed in or not, the plain request comes first: it is the one known to work.
         w = self.world
@@ -612,7 +667,7 @@ class Reddit(Flow):
         self.reddit(w, reddit_posts.BLOCK)
         w.script(("menu", "Cancel"))
         w.share(self.SHARE)
-        self.assertIn("reddit: asked for t3_1gal, signed in no, sign-in sent no, answer", WithVersions.log_of(w))
+        self.assertIn("reddit: asked for t3_1gal, over 18 not confirmed, signed in no, sign-in sent no, answer", WithVersions.log_of(w))
         self.assertIn("You've been blocked by network security", WithVersions.log_of(w))
 
     def test_a_block_is_reported_as_reddits(self):

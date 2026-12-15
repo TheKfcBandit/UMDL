@@ -65,6 +65,12 @@ class RedditPost(unittest.TestCase):
                            ("<html>something else</html>", "Reddit did not show the post.")):
             with self.assertRaisesRegex(umdl.EngineError, said):
                 self.read(text)
+        # A page meant for a person is told apart from data that holds no post.
+        with self.assertRaises(umdl.RedditWall):
+            self.read(reddit_posts.WALL)
+        with self.assertRaises(umdl.EngineError) as caught:
+            self.read(reddit_posts.EMPTY)
+        self.assertNotIsInstance(caught.exception, umdl.RedditWall)
 
     def test_links_that_are_and_are_not_reddit_posts(self):
         for url in ("https://www.reddit.com/r/x/s/abc", "https://old.reddit.com/r/x/comments/1/", "https://redd.it/1abc"):

@@ -6,6 +6,10 @@ import json
 BLOCK = ("<html><body><h1>whoa there, pardner!</h1><p>You've been blocked by network security. "
          "If you think you've been blocked by mistake, file a ticket below.</p></body></html>")
 
+# What Shortcuts makes of the page Reddit puts in front of a mature post: the
+# page's text, which is a link and the drawing's style sheet. From a device log.
+WALL = "Skip to main content .snoo-cls-11,.snoo-cls-9{stroke-width:0}.snoo-cls-9{fill:#842123}.snoo-cls-11{fill:#ffc49c} "
+
 EMPTY = json.dumps({"kind": "Listing", "data": {"children": []}})
 
 
