@@ -42,11 +42,11 @@
 // Keep in step with version.json. The protocol number only changes when the
 // payload or callback format does.
 @umdlVersion = "2.0.0"
-@protocol = "13"
+@protocol = "14"
 // Changes with every change to the helper (a test keeps it in step: "make stamp").
 // A shortcut whose stamp differs from the one its helper was fetched for fetches
 // the helper again, so a new build never talks to an old helper.
-@helperStamp = "9e25fd98"
+@helperStamp = "75a53135"
 @helperMark = "{@umdlVersion}-{@helperStamp}"
 @forceHelper = "0"
 
@@ -71,7 +71,6 @@
 @cfgAlbum = "UMDL"
 @cfgThreshold = "10"
 @cfgAfter = "notify"
-@cfgAdult = ""
 @cfgRes = "best"
 @cfgFps = "best"
 @cfgDest = "photos"
@@ -113,7 +112,6 @@ if @shared beginsWith "UMDLCB:" {
             @cfgAlbum = "{cbCfg['album']}"
             @cfgThreshold = "{cbCfg['threshold']}"
             @cfgAfter = "{cbCfg['after']}"
-            @cfgAdult = "{cbCfg['adult']}"
             @cfgRes = "{cbCfg['res']}"
             @cfgFps = "{cbCfg['fps']}"
             @cfgDest = "{cbCfg['dest']}"
@@ -224,20 +222,6 @@ if @shared beginsWith "UMDLCB:" {
             menu "Helper out of date" {
                 item "⬇️ Update":
                     @forceHelper = "1"
-                item "Cancel":
-                    stop()
-            }
-            @link = "{cb['url']}"
-        }
-
-        // Reddit puts its "are you over 18" page in front of a mature post. The
-        // answer is asked for once and kept with the settings.
-        if @cbKind == "mature" {
-            @cbType = "mature"
-            menu "Mature content\n\n{cb['msg']}" {
-                item "🔞 I am over 18":
-                    @cfgAdult = "1"
-                    @saveCfg = "1"
                 item "Cancel":
                     stop()
             }
@@ -369,7 +353,6 @@ if @haveCfg == "0" {
             @cfgAlbum = "{cfg['album']}"
             @cfgThreshold = "{cfg['threshold']}"
             @cfgAfter = "{cfg['after']}"
-            @cfgAdult = "{cfg['adult']}"
             @cfgRes = "{cfg['res']}"
             @cfgFps = "{cfg['fps']}"
             @cfgDest = "{cfg['dest']}"
@@ -802,7 +785,7 @@ if @openSettings == "1" {
 
             if @settingTouched == "1" {
                 @settingsChanged = "1"
-                const liveCfg = {"album": "{@cfgAlbum}", "dest": "{@cfgDest}", "convert": "{@cfgConvert}", "threshold": "{@cfgThreshold}", "after": "{@cfgAfter}", "res": "{@cfgRes}", "fps": "{@cfgFps}", "adult": "{@cfgAdult}"}
+                const liveCfg = {"album": "{@cfgAlbum}", "dest": "{@cfgDest}", "convert": "{@cfgConvert}", "threshold": "{@cfgThreshold}", "after": "{@cfgAfter}", "res": "{@cfgRes}", "fps": "{@cfgFps}"}
                 const liveCfgText = text("{liveCfg}")
                 const liveCfgBlob = base64Encode(liveCfgText, "None")
                 rawAction("AsheKube.app.a-Shell.ExecuteCommandIntent", {
@@ -827,7 +810,7 @@ if @openSettings == "1" {
 }
 
 if @saveCfg == "1" {
-    const cfgOut = {"album": "{@cfgAlbum}", "dest": "{@cfgDest}", "convert": "{@cfgConvert}", "threshold": "{@cfgThreshold}", "after": "{@cfgAfter}", "res": "{@cfgRes}", "fps": "{@cfgFps}", "adult": "{@cfgAdult}"}
+    const cfgOut = {"album": "{@cfgAlbum}", "dest": "{@cfgDest}", "convert": "{@cfgConvert}", "threshold": "{@cfgThreshold}", "after": "{@cfgAfter}", "res": "{@cfgRes}", "fps": "{@cfgFps}"}
     const cfgOutText = text("{cfgOut}")
     const cfgOutBlob = base64Encode(cfgOutText, "None")
     rawAction("AsheKube.app.a-Shell.ExecuteCommandIntent", {
@@ -883,105 +866,7 @@ if @needsHelper == "1" {
     }
 }
 
-// Reddit answers Shortcuts and nothing else on the phone, so a Reddit post is
-// read here: the link is followed to the post, Reddit is asked about it, and
-// the answer is left in a-Shell's folder for the helper. A link to a comment
-// asks about the comment too, for pictures posted in comments.
-@pageIds = ""
-@pageSigned = ""
-if @toolCmd == "run" {
-    @isReddit = "0"
-    if @link contains "reddit.com/" {
-        @isReddit = "1"
-    }
-    if @link contains "://redd.it/" {
-        @isReddit = "1"
-    }
-    if @isReddit == "1" {
-        const redditExpanded = expandURL(@link)
-        @redditURL = "{redditExpanded}"
-        if @link contains "://redd.it/" {
-            @redditURL = replaceText("://redd.it/", "://redd.it/comments/", @redditURL)
-        }
-        if @redditURL contains "/comments/" {
-            const postMatch = matchText("/comments/([A-Za-z0-9]+)", @redditURL)
-            const postId = getMatchGroup(postMatch, 1)
-            @pageIds = "t3_{postId}"
-            if @redditURL contains "/comment/" {
-                const commentMatch = matchText("/comment/([A-Za-z0-9]+)", @redditURL)
-                const commentId = getMatchGroup(commentMatch, 1)
-                @pageIds = "{@pageIds},t1_{commentId}"
-            }
-            // Asked plainly first: that is the request known to be answered.
-            // "over18=1" is what Reddit's own age page sets when a visitor says yes.
-            @redditText = ""
-            if @cfgAdult == "1" {
-                const redditAdult = downloadURL("https://old.reddit.com/api/info.json?id={@pageIds}", {"Cookie": "over18=1"})
-                @redditText = "{redditAdult}"
-            } else {
-                const redditAnswer = downloadURL("https://old.reddit.com/api/info.json?id={@pageIds}")
-                @redditText = "{redditAnswer}"
-            }
-            @pageSigned = "no"
-            @postIdText = "{postId}"
-            // The sign-in is tried when Reddit answered with data that lacks the
-            // post, or still shows its age page to someone who has said yes. A
-            // first age page is a question for the person, not a reason to sign in.
-            @trySignIn = "0"
-            if @redditText !contains @postIdText {
-                if @cfgAdult == "1" {
-                    @trySignIn = "1"
-                }
-                if @redditText contains "children" {
-                    @trySignIn = "1"
-                }
-            }
-            if @trySignIn == "1" {
-                // The post is not in the answer. Signed in to Reddit in a-Shell, the
-                // helper has left that sign-in here, and the question is asked once
-                // more with it: Reddit shows some posts only to members. The sign-in
-                // goes to reddit.com and nowhere else.
-                const redditKeyRead = rawAction("AsheKube.app.a-Shell.ExecuteCommandIntent", {
-                    "command": "dash -c 'K=\"$HOME/Documents/UMDL/.reddit\"; if [ -f $K ]; then echo \"RK:$(cat $K):END\"; fi; echo DONE'",
-                    "openWindow": "close",
-                    "keepGoing": true,
-                    "ShowWhenRun": false
-                })
-                @redditKeyState = "{redditKeyRead}"
-                if @redditKeyState contains "RK:" {
-                    const keyMatch = matchText("RK:(\\S+):END", @redditKeyState)
-                    const keyGroup = getMatchGroup(keyMatch, 1)
-                    @redditKeyBlob = "{keyGroup}"
-                    const keyData = base64Decode(@redditKeyBlob)
-                    @redditCookie = "{keyData}"
-                    if @cfgAdult == "1" {
-                        @redditCookie = "{keyData}; over18=1"
-                    }
-                    // The plain answer is kept beside the other one, for the log.
-                    const plainBlob = base64Encode(@redditText, "None")
-                    rawAction("AsheKube.app.a-Shell.ExecuteCommandIntent", {
-                        "command": "dash -c 'echo {plainBlob} > $HOME/Documents/UMDL/page0.b64'",
-                        "openWindow": "close",
-                        "keepGoing": true,
-                        "ShowWhenRun": false
-                    })
-                    const redditSigned = downloadURL("https://old.reddit.com/api/info.json?id={@pageIds}", {"Cookie": "{@redditCookie}"})
-                    @redditText = "{redditSigned}"
-                    @pageSigned = "yes"
-                }
-            }
-            const redditBlob = base64Encode(@redditText, "None")
-            rawAction("AsheKube.app.a-Shell.ExecuteCommandIntent", {
-                "command": "dash -c 'W=\"$HOME/Documents/UMDL\"; mkdir -p $W; echo {redditBlob} > $W/page.b64'",
-                "openWindow": "close",
-                "keepGoing": true,
-                "ShowWhenRun": false
-            })
-        }
-    }
-}
-
-const payload = {"v": "{@umdlVersion}", "p": "{@protocol}", "name": "UMDL", "url": "{@link}", "page": "{@pageIds}", "signed": "{@pageSigned}", "mode": "{@runMode}", "items": "{@runItems}", "convert": "{@runConvert}", "soft": "{@runSoft}", "force_update": "{@forceUpdate}", "cfg": {"album": "{@cfgAlbum}", "dest": "{@cfgDest}", "convert": "{@cfgConvert}", "threshold": "{@cfgThreshold}", "after": "{@cfgAfter}", "res": "{@cfgRes}", "fps": "{@cfgFps}", "adult": "{@cfgAdult}"}}
+const payload = {"v": "{@umdlVersion}", "p": "{@protocol}", "name": "UMDL", "url": "{@link}", "mode": "{@runMode}", "items": "{@runItems}", "convert": "{@runConvert}", "soft": "{@runSoft}", "force_update": "{@forceUpdate}", "cfg": {"album": "{@cfgAlbum}", "dest": "{@cfgDest}", "convert": "{@cfgConvert}", "threshold": "{@cfgThreshold}", "after": "{@cfgAfter}", "res": "{@cfgRes}", "fps": "{@cfgFps}"}}
 const payloadText = text("{payload}")
 const payloadBlob = base64Encode(payloadText, "None")
 @blob = "{payloadBlob}"

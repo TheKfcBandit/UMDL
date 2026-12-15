@@ -75,11 +75,11 @@ To skip all of this, set **Save to** to Files: the best version is kept exactly 
 
 ## Signing in
 
-Some posts need an account, and some sites (Instagram among them) often refuse downloads that are not signed in. Choose **Sign in** in the menu: a-Shell opens the site's sign-in page in its own browser. Sign in as usual. As soon as the site has stored the sign-in, UMDL brings you back to Shortcuts and says **Signed in to** *site*.
+Some posts need an account, and some sites (Instagram among them) often refuse downloads that are not signed in. Reddit shows some posts only to a signed-in visitor. Choose **Sign in** in the menu: a-Shell opens the site's sign-in page in its own browser. Sign in as usual. As soon as the site has stored the sign-in, UMDL brings you back to Shortcuts and says **Signed in to** *site*.
 
 **Status** in the menu lists which sites are signed in at any time.
 
-The sign-in is a cookie kept by a-Shell on your device. yt-dlp and gallery-dl read it from there. UMDL never sees your password and does not read a cookie's value, only which site it belongs to. Reddit is the one exception: Reddit answers Shortcuts and not a-Shell, so the helper hands your Reddit sign-in to the shortcut, which sends it to reddit.com and nowhere else, and only for a post Reddit will not show without it. Some sites, Google among them, do not allow signing in from an app's built-in browser.
+The sign-in is a cookie kept by a-Shell on your device. yt-dlp and gallery-dl read it from there. UMDL never sees your password and never reads a cookie's value, only which site it belongs to. Some sites, Google among them, do not allow signing in from an app's built-in browser.
 
 Settings › *Reset* › **Sign out of all sites** deletes the cookie file the download tools read.
 
@@ -105,7 +105,7 @@ Other things worth knowing:
 
 ## Privacy and security
 
-- Links go from your device straight to the site being downloaded. For Reddit, Shortcuts itself asks reddit.com about the post (iOS asks your permission the first time); everything else is fetched by a-Shell.
+- Links go from your device straight to the site being downloaded.
 - Nothing updates by itself. Setup downloads the helper script from this repository and yt-dlp and gallery-dl from PyPI. After that they change only when you choose **Update tools**, which upgrades the tools and fetches a newer helper script from this repository's `main` branch after checking that it compiles. If you would rather pin it, fork the repository and build from your fork.
 - UMDL collects no analytics and has no account.
 

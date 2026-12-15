@@ -53,7 +53,7 @@ Changed in 1.3.0 and 1.4.0, at the owner's request:
 - **Enter a link was removed (1.5.0).** Download covers it.
 - **One route (1.6.0).** Saving through Shortcuts, which 1.5 kept for when a-Shell could not save, was removed. A file goes to Photos from a-Shell, or stays in Files. With it went the album actions in the shortcut, the "unsaved download" prompt and the 1 GB limit.
 - **A choice came back, as one question (1.7.0).** 1.5 removed the conversion setting on the grounds that the best quality is always wanted. A 4K conversion on a device changed that: the owner asked to be offered the best version that needs none, with a setting to decide for good, and for Files as a destination that never converts.
-- **Reddit has one route.** gallery-dl, gallery-dl through the API, yt-dlp and the browser's data request were removed in 1.8.0: Reddit closed what they read. The post's page in a-Shell's browser, tried in 1.8 and early v2, was blocked too. Since v2 the shortcut asks Reddit about the post itself, the way a shortcut the owner supplied had kept working, and the helper reads the answer.
+- **Reddit has one route (1.8.0).** gallery-dl, gallery-dl through the API, yt-dlp and the browser's data request were all removed for Reddit: Reddit closed what they read. The post's page, opened in the browser, is what is left.
 - **Fewer words (1.8.0).** Every menu, prompt, alert, notification and progress line was shortened at the owner's request: no explanations in prompts, "Native" for a version that needs no converting.
 - **A working folder and a state machine (1.6.0).** A download is a job with a state, saved in *a-Shell › UMDL › Working*, so an interruption costs no second download.
 - **The best version is always downloaded (1.4.0).** 1.3.0 preferred versions Photos already plays unless told otherwise, which stopped YouTube at 1080p. The device test showed a-Shell's ffmpeg has the hardware encoders, so that caution was dropped. A version Photos plays is still preferred between versions of the same size and frame rate.
@@ -72,12 +72,12 @@ Changed after the first device test (1.1.0):
 - YouTube above 1080p is AV1 or VP9 only, and Photos takes neither, so those downloads are converted when saved to Photos. With AV1 on an iPhone 15 Pro or later that takes about as long as the video runs. VP9 is much slower: its hardware decoder on iOS is reserved for apps Apple grants an entitlement to, which a-Shell is not, so it is read in software. UMDL takes AV1 where it can, asks before converting unless told not to, and never converts for Files.
 - An HDR version is taken over a plain one of the same size, and a conversion passes its colour information on. Whether Photos then shows it as HDR has not been checked on a device.
 - iOS pauses a-Shell when it leaves the screen. A download or conversion does not move in the background; it carries on when a-Shell is in front again, or from its working folder if iOS closed a-Shell meanwhile.
-- Reddit is read through one request Shortcuts makes to `old.reddit.com/api/info.json`. There is nothing to fall back to: if Reddit closes that too, Reddit links fail until UMDL is updated. Signed in to Reddit, the request carries the sign-in, handed over by the helper.
+- Reddit is read by opening the post in a-Shell's own web view. Since October 2026 that page is the only thing Reddit serves about a post without an approved API application, so there is nothing to fall back to: if Reddit changes the page, or stops showing it to the web view, Reddit links fail until UMDL is updated.
 - The shortcut must keep the name "UMDL".
 - Shortcuts has no custom animation. Progress is shown as a live bar in a-Shell and a notification at the end.
 - Live streams are skipped while they are live.
 - Sign-in uses a-Shell's own browser. Sites that block embedded browsers (Google sign-in often does) will not work there.
-- Instagram often refuses downloads that are not signed in, and sometimes those that are.
+- Instagram often refuses downloads that are not signed in, and sometimes those that are. Reddit shows age-restricted and some other posts only to a signed-in visitor.
 - a-Shell mini is untested.
 
 ## Verification

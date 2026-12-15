@@ -20,7 +20,6 @@ Project: https://github.com/TheKfcBandit/UMDL   Licence: MIT
 import base64
 import copy
 import hashlib
-import html
 import importlib
 import importlib.util
 import itertools
@@ -40,7 +39,7 @@ import urllib.parse
 
 HELPER_VERSION = "2.0.0"
 # Bumped only when the payload/callback format changes incompatibly.
-PROTOCOL = 13
+PROTOCOL = 14
 
 REPO = "TheKfcBandit/UMDL"
 # The branch this helper and its shortcut are fetched from. "main" once v2 is merged.
@@ -606,7 +605,7 @@ def classify_error(message):
     low = (message or "").lower()
     rules = (
         ("drm", ("drm",)),
-        ("auth", ("login", "log in", "sign in", "signed in", "signed-in", "cookies", "private",
+        ("auth", ("login", "log in", "sign in", "signed in", "cookies", "private",
                   "age-restricted", "confirm your age", "authenticat", "members-only",
                   "members only", "subscriber", "401", "403", "not authorized",
                   "unauthorized", "requires payment", "premium")),
@@ -646,13 +645,11 @@ def have_cookies():
 
 # ------------------------------------------------------------------ callback
 
-def read_cookie_store(path=None, values=False):
+def read_cookie_store(path=None):
     """Read a-Shell's cookie store (Apple's binarycookies format).
 
     Returns a list of (domain, name, expires) with expires in Unix time, or
-    None when there is no readable store. Values are left unread, except for
-    the one caller that hands a Reddit sign-in to the shortcut (`reddit_key`),
-    which asks for them and gets (domain, name, expires, value).
+    None when there is no readable store. Values are never read.
     """
     try:
         with open(path or SAFARI_COOKIES, "rb") as handle:
@@ -677,7 +674,7 @@ def read_cookie_store(path=None, values=False):
                 try:
                     length = struct.unpack("<i", page[start:start + 4])[0]
                     record = page[start:start + length]
-                    domain_at, name_at, _, value_at = struct.unpack("<iiii", record[16:32])
+                    domain_at, name_at = struct.unpack("<ii", record[16:24])
                     expires = struct.unpack("<d", record[40:48])[0]
 
                     def text(at):
@@ -686,8 +683,7 @@ def read_cookie_store(path=None, values=False):
 
                     # Apple counts seconds from 1 January 2001.
                     cookies.append((text(domain_at).lower(), text(name_at),
-                                    expires + 978307200 if expires else 0)
-                                   + ((text(value_at),) if values else ()))
+                                    expires + 978307200 if expires else 0))
                 except Exception:
                     continue
     except Exception:
@@ -713,7 +709,7 @@ def signed_in(host, cookies, now=None):
     now = now or time.time()
     entry = site_for(host)
     domains = entry[1] if entry else (base_domain(host),)
-    for domain, name, expires in [c[:3] for c in cookies or []]:
+    for domain, name, expires in cookies or []:
         domain = domain.lstrip(".")
         if not any(domain == d or domain.endswith("." + d) for d in domains):
             continue
@@ -1511,202 +1507,216 @@ def gallery_attempt(ctx, extra, links=None):
     return files
 
 
-# ------------------------------------------------------------------ Reddit
+# ------------------------------------------------ Reddit through the browser
 #
 # In October 2026 Reddit closed the data pages (".json") that yt-dlp and
-# gallery-dl read, and it answers a-Shell with its block page whatever a-Shell
-# asks and however: the tools, curl, and its browser alike. What it does
-# answer on the same phone is Shortcuts' own "Get Contents of URL", asked for
-#     https://old.reddit.com/api/info.json?id=t3_<post id>
-# So for a Reddit link the shortcut fetches that, hands the answer over as the
-# file page.b64, and the helper reads the post out of it. The media is then
-# fetched by the download tools from Reddit's media hosts.
+# gallery-dl read, for everyone: they answer "You've been blocked by network
+# security" whatever the network, signed in or not, even to a browser. What
+# Reddit still serves is the post's own page, to a browser that runs its
+# scripts. a-Shell has one: the web view that "Sign in" uses, which
+# jsc can drive. So the helper opens the post there, as a visitor would, reads
+# where its media is from the page, and hands those links to the download
+# tools. Cookies never leave the browser.
 
 def is_reddit(url):
     host = hostname(url)
     return host in ("reddit.com", "redd.it") or host.endswith(".reddit.com")
 
 
-PAGE_FILE = os.path.join(WORKSPACE, "page.b64")
-# The Reddit sign-in, for the shortcut to send with its request. A hidden file.
-KEY_FILE = os.path.join(WORKSPACE, ".reddit")
-REDDIT_COOKIES = ("reddit_session", "token_v2")
+def reddit_page(url):
+    """The address of a post's page on www.reddit.com, share links included."""
+    parts = urllib.parse.urlsplit(url)
+    path = "/comments" + parts.path if hostname(url) == "redd.it" else parts.path
+    return "https://www.reddit.com" + urllib.parse.quote(path, safe="/%")
 
 
-def reddit_key(now=None):
-    """The Reddit sign-in as a Cookie header, or "" when not signed in.
+# Defines umdlRead(html): what the post element of a Reddit page says about
+# its media. `html` is the element as the browser writes it out. Returns JSON:
+#   {"id", "title", "type", "umdl": [kind, value]}
+# with kind "video" (a manifest link), "files" (direct links), "link" (another
+# site's address) or "none".
+REDDIT_READ = r"""
+function umdlRead(html) {
+  var tag = html.slice(0, html.indexOf(">") + 1);
+  var attr = function (name) {
+    var m = tag.match(new RegExp("\\s" + name + '="([^"]*)"'));
+    return !m ? "" : m[1].replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'")
+                         .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  };
+  var seen = {id: attr("id").replace(/^t3_/, ""), title: attr("post-title"),
+              type: attr("post-type"), umdl: ["none", ""]};
+  var href = attr("content-href");
+  var video = (href + " " + html).match(/https:\/\/v\.redd\.it\/([A-Za-z0-9]+)/);
+  var files = [], had = {}, each;
+  var image = /https:\/\/(?:i|preview)\.redd\.it\/([A-Za-z0-9_-]+\.(?:jpe?g|png|gif|webp))/g;
+  while ((each = image.exec(href + " " + html))) {
+    // The preview host serves resized copies, sometimes under a longer name;
+    // the same name on i.redd.it is the original.
+    var name = each[1].replace(/^.*-v\d+-/, "");
+    if (!had[name]) { had[name] = 1; files.push("https://i.redd.it/" + name); }
+  }
+  if (video) {
+    seen.umdl = ["video", "https://v.redd.it/" + video[1] + "/DASHPlaylist.mpd"];
+  } else if (files.length) {
+    seen.umdl = ["files", files];
+  } else if (/^https?:\/\//.test(href) && !/^https?:\/\/([a-z0-9-]+\.)?(reddit\.com|redd\.it)\//.test(href)) {
+    seen.umdl = ["link", href];
+  }
+  // Plain ASCII, so nothing between here and Python can garble it.
+  return JSON.stringify(seen).replace(/[\u007f-\uffff]/g, function (c) {
+    return "\\u" + ("0000" + c.charCodeAt(0).toString(16)).slice(-4);
+  });
+}
+"""
 
-    This is the one place a cookie's value is read. Reddit answers Shortcuts
-    and not a-Shell, so a signed-in request has to be made by the shortcut,
-    and the sign-in lives in a-Shell. It goes to reddit.com and nowhere else,
-    and is never written to the log."""
-    now = now or time.time()
-    found = {}
-    for domain, name, expires, value in read_cookie_store(values=True) or []:
-        domain = domain.lstrip(".")
-        if (domain == "reddit.com" or domain.endswith(".reddit.com")) and name in REDDIT_COOKIES \
-                and not (expires and expires < now) and re.fullmatch(r"[\x21-\x7e]+", value) \
-                and ";" not in value:
-            found[name] = value
-    if "reddit_session" not in found:
+# Asks Reddit for the post's page, from a page of the site. If the post is in
+# the answer it is read there and then. If not, the answer is put on show in
+# the browser under the post's address: when it is one of Reddit's "checking
+# your browser" pages, its script can then run and load the post itself.
+# a-Shell's web view drops any page Reddit sends with an error status, so
+# simply going to the post would show nothing and say nothing.
+REDDIT_OPEN = """
+window.__umdlPage = "";
+fetch(%s, {credentials: "include",
+           headers: {"Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}})
+  .then(function (answer) { return answer.text().then(function (text) {
+    var from = text.indexOf("<shreddit-post"), to = text.indexOf("</shreddit-post>");
+    if (from >= 0) { window.__umdlPage = "OK " + umdlRead(text.slice(from, to < 0 ? text.length : to)); return; }
+    window.__umdlPage = "HTTP " + answer.status;
+    try { history.replaceState(null, "", answer.url); } catch (e) {}
+    document.open(); document.write(text); document.close();
+  }); })
+  .catch(function (e) { window.__umdlPage = "ERR " + e; });
+"""
+
+# What the browser has right now: "OK <json>" once the post has been read, and
+# until then "AT <address> | <state> | <Reddit's answer> | <title> | <first words>".
+REDDIT_LOOK = """(function () {
+  if (String(window.__umdlPage || "").indexOf("OK ") === 0) { return window.__umdlPage; }
+  var post = document.querySelector("shreddit-post");
+  if (post) { return "OK " + umdlRead(post.outerHTML); }
+  var words = document.body ? String(document.body.innerText || "").replace(/\\s+/g, " ").trim() : "";
+  return "AT " + location.href + " | " + document.readyState + " | " + (window.__umdlPage || "no answer yet") +
+         " | " + document.title + " | " + words.slice(0, 160);
+})()"""
+
+BROWSER_WAIT = float(os.environ.get("UMDL_BROWSER_WAIT") or 40)
+
+
+def browser_script(expression, before=""):
+    """JavaScript that runs `before`, then reports `expression` as text.
+
+    The value is sent through the channel a-Shell gives page scripts for
+    printing, and the script itself evaluates to nothing: on iOS 27.2 jsc
+    refuses to hand back even a plain string ("a result of an unsupported
+    type").
+    """
+    return before + '''
+(function () {
+  var out = "";
+  try { out = String(%s); } catch (e) { out = ""; }
+  try { window.webkit.messageHandlers.aShell.postMessage("print:" + out + "\\n"); } catch (e) {}
+})();
+void 0;
+''' % expression
+
+
+def browser_js(name, expression, before=""):
+    """Run JavaScript in a-Shell's web view and return one value as text."""
+    path = os.path.join(WORKSPACE, "web-%s.js" % name)
+    try:
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(browser_script(expression, before))
+        code, out, err = run_cmd(["jsc", path])
+    finally:
+        remove(path)
+    if err.strip():
+        log("browser %s: %s" % (name, err.strip()[:200]))
+    lines = [line for line in (out or "").splitlines() if line.strip()]
+    return lines[-1].strip() if lines else ""
+
+
+# What a-Shell's web view can decode and encode by itself. WebKit holds the
+# permission for VP9 that a-Shell lacks, so this is the one place hardware VP9
+# decoding could come from. Asked for Status only; nothing depends on it yet.
+CODEC_PROBE = """
+window.__umdlCodecs = "";
+(async function () {
+  if (typeof VideoDecoder === "undefined" || typeof VideoEncoder === "undefined") {
+    window.__umdlCodecs = "no WebCodecs"; return;
+  }
+  var out = [];
+  var ask = async function (label, kind, config, how) {
+    try {
+      var answer = await kind.isConfigSupported(Object.assign({hardwareAcceleration: how}, config));
+      out.push(label + " " + (answer && answer.supported ? "yes" : "no"));
+    } catch (e) { out.push(label + " error"); }
+    window.__umdlCodecs = out.join(", ");
+  };
+  var vp9 = {codec: "vp09.00.51.08", codedWidth: 3840, codedHeight: 2160};
+  var hevc = {codec: "hvc1.1.6.L153.B0", width: 3840, height: 2160, bitrate: 30000000, framerate: 60};
+  await ask("VP9 decode in hardware", VideoDecoder, vp9, "prefer-hardware");
+  await ask("in software", VideoDecoder, vp9, "prefer-software");
+  await ask("HEVC encode in hardware", VideoEncoder, hevc, "prefer-hardware");
+})();
+"""
+
+
+def browser_codecs():
+    """One line for Status, or nothing when the web view does not answer."""
+    try:
+        if browser_js("codecs", '"asked"', CODEC_PROBE) != "asked":
+            return ""
+        time.sleep(min(1.0, BROWSER_WAIT / 40.0))
+        return browser_js("codecs", 'window.__umdlCodecs || ""')[:120]
+    except Exception:
         return ""
-    return "; ".join("%s=%s" % (name, found[name]) for name in REDDIT_COOKIES if name in found)
 
 
-def sync_reddit_key():
-    """Keep the hidden file in step with the sign-in: there while signed in to
-    Reddit, gone otherwise."""
-    key = reddit_key()
+def reddit_post_from_browser(url):
+    """Read a Reddit post through a-Shell's browser."""
+    here = browser_js("where", 'location.href + " " + history.length')
+    if not here:
+        raise EngineError("a-Shell's browser did not answer")
+    here, _, depth = here.rpartition(" ")
+    log("browser was at " + here[:80])
+    step = max(0.05, min(0.5, BROWSER_WAIT / 40.0))
+    seen = ""
     try:
-        if not key:
-            remove(KEY_FILE)
-            return False
-        with open(KEY_FILE, "w", encoding="ascii") as handle:
-            handle.write(base64.b64encode(key.encode("ascii")).decode("ascii") + "\n")
-        os.chmod(KEY_FILE, 0o600)
-        return True
-    except OSError:
-        return False
-
-IMAGE_TYPES = {"image/jpg": "jpg", "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif",
-               "image/webp": "webp"}
-
-
-def reddit_listing(ctx):
-    """What the shortcut fetched for this link, as text. It is kept with the
-    job, so a job that is resumed does not need it fetched again."""
-    kept = os.path.join(ctx["dir"], "reddit.json")
-    wanted = str(ctx.get("page") or "")
-    try:
-        with open(PAGE_FILE, "rb") as handle:
-            text = base64.b64decode(handle.read().strip() or b"", validate=False).decode("utf-8", "replace")
-    except (OSError, ValueError):
-        text = ""
-    first = wanted.split(",")[0][3:]
-    if text and first and ('"%s"' % first in text or '"children"' not in text):
-        # This link's answer, or Reddit's refusal, which names no post.
+        if urllib.parse.urlsplit(here).hostname != "www.reddit.com":
+            # A page of the site that runs nothing and belongs to no app: from
+            # there the post is asked for as the site itself would ask.
+            browser_js("go", '"going"', 'location.href = "https://www.reddit.com/robots.txt";')
+            deadline = time.time() + BROWSER_WAIT / 2
+            while time.time() < deadline:
+                time.sleep(step)
+                if browser_js("ready", "location.hostname") == "www.reddit.com":
+                    break
+            else:
+                raise EngineError("a-Shell's browser could not open reddit.com")
+        browser_js("open", '"asking"', REDDIT_READ + REDDIT_OPEN % json.dumps(reddit_page(url)))
+        deadline = time.time() + BROWSER_WAIT
+        while time.time() < deadline and not seen.startswith("OK ") and not BLOCKED.search(seen) and " | ERR " not in seen:
+            time.sleep(step)
+            seen = browser_js("look", REDDIT_LOOK, REDDIT_READ) or seen
+    finally:
+        # Back to where the browser was, however many pages Reddit put in between.
+        browser_js("back", '"back"', "if (history.length > %d) { history.go(%d - history.length); }"
+                   % (to_int(depth, 1), to_int(depth, 1)))
+    log("browser saw: " + (seen[:400] or "nothing"))
+    if seen.startswith("OK "):
         try:
-            with open(kept, "w", encoding="utf-8") as handle:
-                handle.write(text)
-        except OSError:
+            post = json.loads(seen[3:])
+            if isinstance(post, dict):
+                return post
+        except ValueError:
             pass
-        return text
-    try:
-        with open(kept, encoding="utf-8") as handle:
-            return handle.read()
-    except OSError:
-        return ""
-
-
-def html_text(value):
-    """Reddit writes "&amp;" for "&" in titles and links."""
-    return html.unescape(str(value or "")).strip()
-
-
-def reddit_media(thing):
-    """The pictures listed in a post's or comment's `media_metadata`, as direct
-    links to the originals, in the order the gallery shows them."""
-    about = thing.get("media_metadata")
-    if not isinstance(about, dict):
-        return []
-    order = [str(item.get("media_id") or "") for item in ((thing.get("gallery_data") or {}).get("items") or [])
-             if isinstance(item, dict)]
-    links = []
-    for media_id in order or list(about):
-        entry = about.get(media_id)
-        if not isinstance(entry, dict) or entry.get("status", "valid") != "valid":
-            continue
-        ext = IMAGE_TYPES.get(str(entry.get("m") or "").lower())
-        if entry.get("e") == "AnimatedImage":
-            ext = "gif"
-        if ext and re.fullmatch(r"[A-Za-z0-9_-]+", media_id):
-            links.append("https://i.redd.it/%s.%s" % (media_id, ext))
-    return links
-
-
-class RedditWall(EngineError):
-    """Reddit answered with a page for a person, not with data: its "are you
-    over 18" page, or its request to sign in."""
-
-
-def reddit_read(text):
-    """What Reddit's answer says about a post's media:
-        {"id", "title", "umdl": [kind, value]}
-    with kind "video" (a manifest link), "files" (direct links), "link"
-    (another site's address) or "none". A comment's own pictures win when the
-    link was to a comment."""
-    if BLOCKED.search(text[:2000]):
-        raise EngineError("Reddit blocked the request.")
-    if not text.lstrip().startswith("{"):
-        raise RedditWall("Reddit did not show the post.")
-    try:
-        children = json.loads(text)["data"]["children"]
-        things = {str(child["data"].get("name") or ""): child["data"] for child in children
-                  if isinstance(child.get("data"), dict)}
-    except (ValueError, KeyError, TypeError, AttributeError):
-        raise EngineError("Reddit did not show the post.")
-    post = next((thing for name, thing in things.items() if name.startswith("t3_")), None)
-    comment = next((thing for name, thing in things.items() if name.startswith("t1_")), None)
-    if post is None:
-        # Removed, private or quarantined: Reddit answers with an empty list.
-        raise EngineError("Reddit did not show the post.")
-    seen = {"id": str(post.get("id") or ""), "title": html_text(post.get("title")), "umdl": ["none", ""]}
-    if comment is not None and reddit_media(comment):
-        seen["umdl"] = ["files", reddit_media(comment)]
-        return seen
-    # A crosspost keeps its media with the post it came from.
-    origin = (post.get("crosspost_parent_list") or [None])[0]
-    for thing in (post, origin if isinstance(origin, dict) else None):
-        if thing is None:
-            continue
-        link = html_text(thing.get("url_overridden_by_dest") or thing.get("url"))
-        clip = ((thing.get("secure_media") or thing.get("media") or {}).get("reddit_video") or {})
-        video = re.search(r"https://v\.redd\.it/([A-Za-z0-9]+)",
-                          " ".join(str(clip.get(key) or "") for key in ("dash_url", "fallback_url", "hls_url"))
-                          + " " + link)
-        picture = re.match(r"https://(?:i|preview)\.redd\.it/(?:[^/?]*-v\d+-)?([A-Za-z0-9_-]+\.(?:jpe?g|png|gif|webp))",
-                           link)
-        if video:
-            seen["umdl"] = ["video", "https://v.redd.it/%s/DASHPlaylist.mpd" % video.group(1)]
-        elif reddit_media(thing):
-            seen["umdl"] = ["files", reddit_media(thing)]
-        elif picture:
-            seen["umdl"] = ["files", ["https://i.redd.it/" + picture.group(1)]]
-        elif re.match(r"https?://", link) and not is_reddit(link):
-            seen["umdl"] = ["link", link]
-        else:
-            continue
-        break
-    return seen
-
-
-def reddit_post(ctx):
-    """The post behind a Reddit link, from what the shortcut fetched."""
-    text = reddit_listing(ctx)
-    log("reddit: asked for %s, over 18 %s, signed in %s, sign-in sent %s, answer %d characters: %s"
-        % (ctx.get("page") or "nothing", "confirmed" if ctx.get("adult") == "1" else "not confirmed",
-           "yes" if os.path.exists(KEY_FILE) else "no",
-           ctx.get("signed") or "no", len(text), re.sub(r"\s+", " ", text[:300]) or "none"))
-    if ctx.get("signed") == "yes":
-        # What the plain request had been answered, before the sign-in was sent.
-        try:
-            with open(os.path.join(WORKSPACE, "page0.b64"), "rb") as handle:
-                plain = base64.b64decode(handle.read().strip() or b"", validate=False).decode("utf-8", "replace")
-            log("reddit: the plain request was answered %d characters: %s"
-                % (len(plain), re.sub(r"\s+", " ", plain[:300]) or "none"))
-        except (OSError, ValueError):
-            pass
-    if not text:
-        raise EngineError("Reddit did not show the post.")
-    try:
-        return reddit_read(text)
-    except RedditWall:
-        if ctx.get("adult") != "1":
-            # Reddit puts a page in front of mature posts that asks the visitor's
-            # age. The answer is the visitor's to give, once; the shortcut asks.
-            raise Stop({"t": "error", "kind": "mature", "url": ctx["url"],
-                        "msg": "Reddit asks whether you are over 18."})
-        raise EngineError("Reddit shows this post only to signed-in members.")
+        raise EngineError("a-Shell's browser returned something unreadable")
+    if BLOCKED.search(seen):
+        raise EngineError("Reddit blocked a-Shell's browser.")
+    if not signed_in("reddit.com", read_cookie_store()):
+        raise EngineError("Reddit did not show the post. Sign in to Reddit.")
+    raise EngineError("Reddit did not show the post.")
 
 
 def reddit_targets(post):
@@ -1718,12 +1728,12 @@ def reddit_targets(post):
     raise EngineError("No photo or video in this post.")
 
 
-def reddit_engine(ctx):
-    """Reddit: read the post from what the shortcut fetched, then let the
-    download tools fetch the media it points to."""
+def reddit_web_engine(ctx):
+    """Reddit: read the post in a-Shell's browser, then let the download tools
+    fetch the media it points to."""
     ui.start("Reading post")
     try:
-        post = reddit_post(ctx)
+        post = reddit_post_from_browser(ctx["url"])
         kind, target = reddit_targets(post)
     except EngineError:
         ui.fail()
@@ -1764,11 +1774,11 @@ def reddit_engine(ctx):
     return files
 
 
-ENGINES = {"ytdlp": ytdlp_engine, "gallery": gallery_engine, "reddit": reddit_engine}
+ENGINES = {"ytdlp": ytdlp_engine, "gallery": gallery_engine, "redditweb": reddit_web_engine}
 
 
 # Sites that are not read by the tools' own extractors: (test, what reads them).
-SOURCES = ((is_reddit, ["reddit"]),)
+SOURCES = ((is_reddit, ["redditweb"]),)
 
 
 def plan_engines(url):
@@ -2695,8 +2705,7 @@ def cmd_run(payload, blob):
     soft = str(payload.get("soft") or "")
     slow = "ask" if soft != "yes" and settings_from(cfg)["convert"] == "ask" else "go"
     ctx = {
-        "slow": slow, "page": str(payload.get("page") or ""), "signed": str(payload.get("signed") or ""),
-        "adult": str(cfg.get("adult") or ""),
+        "slow": slow,
         "url": url, "dir": folder, "mode": mode, "items": items, "threshold": threshold,
         "quality": quality, "album": str(cfg.get("album") or "Recents"),
         "titles": {}, "title": job["title"], "about": job.get("about", ""), "failed": job["failed"], "converted": job["converted"],
@@ -2811,6 +2820,9 @@ def status_text(payload):
     usable = [name for name in ("hevc_videotoolbox", "h264_videotoolbox", "libx264") if name in encoders()]
     lines.append("Converts with: %s" % (", ".join(usable) if usable else "no encoder found"))
     lines.append("AV1: " + av1_verdict()[1])
+    in_browser = browser_codecs()
+    if in_browser:
+        lines.append("Web view: " + in_browser)
     checked = float(state.get("tools_checked", 0) or 0)
     lines.append("Tools updated: %s" % (time.strftime("%d %b %H:%M", time.localtime(checked))
                                              if checked > DAY else "never"))
@@ -2882,7 +2894,6 @@ def cmd_signin(payload):
     if found:
         ui.done()
         log("signed in to " + label)
-        sync_reddit_key()
         return callback(payload, {
             "t": "info", "title": "Signed in to " + label,
             "msg": "Used for %s links from now on." % label})
@@ -2897,7 +2908,6 @@ def forget_sign_ins():
     """Remove what the download tools use to act as the signed-in user: a-Shell's
     cookie store, and the tools' own caches, where gallery-dl keeps tokens."""
     remove(SAFARI_COOKIES)
-    remove(KEY_FILE)
     for folder in (os.path.join(HOME, ".cache", "gallery-dl"), os.path.join(HOME, ".cache", "yt-dlp"),
                    os.path.join(HOME, "Library", "Caches", "yt-dlp")):
         shutil.rmtree(folder, ignore_errors=True)
@@ -2953,6 +2963,10 @@ def main(argv):
         except Exception:
             pass
     use_site_dirs(read_json(STATE_FILE, {}).get("site_dirs"))
+    # Left by the builds of 15 December, which read Reddit through the shortcut:
+    # a copy of the Reddit sign-in, and Reddit's last answers. Nothing uses them now.
+    for leftover in (".reddit", "page.b64", "page0.b64"):
+        remove(os.path.join(WORKSPACE, leftover))
     commands = ("run", "setup", "update", "status", "signin", "logout", "reset")
     if command not in commands or to_int(payload.get("p"), PROTOCOL) != PROTOCOL:
         # A shortcut from another version is talking to this helper. `newer`
@@ -2963,7 +2977,6 @@ def main(argv):
                            "newer": "helper" if theirs < PROTOCOL else "shortcut",
                            "msg": "The shortcut and its helper are different versions."})
         return 2
-    sync_reddit_key()
     try:
         if command == "run":
             cmd_run(payload, blob)

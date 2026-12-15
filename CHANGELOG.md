@@ -5,6 +5,8 @@
 On the `v2` branch, not released. Builds from this branch fetch their helper from the branch. `main` stays at 1.9.0 until this is merged.
 
 - **Nothing updates by itself.** The daily upgrade of yt-dlp and gallery-dl before a download is gone, and the helper no longer replaces itself. Both happen only from **Update tools**, in the menu or after a failed download.
+- The Reddit route of 15 December (the shortcut asking `old.reddit.com` itself, and sending the Reddit sign-in) was tried on the device and withdrawn. The files it left in UMDL's folder, a copy of the Reddit sign-in among them, are deleted on the next run.
+- **A new build always gets its own helper.** The shortcut carries a stamp of the helper it was built with and fetches the helper again when the installed one is from another build, version number changed or not. If the two still disagree, **Helper out of date › Update** replaces the helper on the spot; only a shortcut that is behind is sent to the release page.
 - **Updates are offered.** When a newer helper, yt-dlp or gallery-dl exists, **Updates available** names them after a download, with Update and Later. Each set is offered once.
 - **Conversion has three plain meanings.** Always: the best version, converted for Photos whatever it takes. Never: the best version, never converted; what Photos cannot take is kept in Files as downloaded. Ask: every option, every time, including **Conversion needed** (Converted, Files) when Photos refuses a video and there was no smaller version to offer. Never used to mean "the best version Photos plays"; that is the Native button now.
 - **Hardware conversion unavailable.** With Conversion on Ask, UMDL asks before converting in software, or when the hardware pass fails: Software, Files, or Cancel. On Always it converts without asking; on Never it does not convert.
@@ -13,10 +15,7 @@ On the `v2` branch, not released. Builds from this branch fetch their helper fro
 - A download that ends in two places says so: "2 saved to Clips. 1 kept in Files."
 - Settings: the Conversion menu is titled **Conversion**.
 - **Higher quality available** has a third choice, "2160p60 · Files": the best version, kept in Files as downloaded, this once.
-- **A new build always gets its own helper.** The shortcut carries a stamp of the helper it was built with and fetches the helper again when the installed one is from another build, version number changed or not. If the two still disagree, **Helper out of date › Update** replaces the helper on the spot; only a shortcut that is behind is sent to the release page.
-- **Mature Reddit posts.** Reddit answers with its "are you over 18" page. UMDL asks once, **Mature content › I am over 18**, keeps the answer with the settings, and from then on tells Reddit so the way Reddit's own page does.
-- **Reddit sign-in counts.** Reddit is asked plainly first; when it does not show the post and you are signed in to Reddit, it is asked once more with the sign-in, for posts shown only to members.
-- **Reddit, read by the shortcut.** Reddit blocks everything a-Shell sends, its browser included, but answers Shortcuts. For a Reddit link the shortcut now follows the link, asks `old.reddit.com/api/info.json` about the post, and hands the answer to the helper, which has the tools fetch the media. Links to comments with pictures work too. The browser route is removed. iOS asks once whether UMDL may connect to reddit.com. Modelled on a working shortcut the owner supplied; not yet confirmed on a device.
+- **Reddit.** In 1.8 a-Shell's browser never left its starting page. a-Shell drops any page a site sends with an error status, which is how Reddit's checking and block pages arrive. UMDL now asks for the post's page instead of going to it, reads the post from the answer, and otherwise shows the answer in the browser so a checking page can run. The log records Reddit's status, title and first words. Not yet confirmed on a device.
 - **Icons** redrawn as coloured glyphs with no background, after the glyphs iOS offers for a shortcut's icon. Resume and Update tools, and Done and When finished, no longer share a glyph.
 
 ## 1.9.0

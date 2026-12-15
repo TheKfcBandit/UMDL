@@ -24,7 +24,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 
-import reddit_posts  # noqa: E402
+import reddit_pages  # noqa: E402
 from shortcut_sim import ASHELL, PREFIX, SimError, World  # noqa: E402
 
 
@@ -40,7 +40,6 @@ def find_plist():
 PLIST = find_plist()
 HAVE_DASH = shutil.which("dash") is not None
 CONFIG = {"album": "Clips", "dest": "photos", "convert": "ask", "threshold": "10", "after": "notify",
-          "adult": "",
           "res": "best", "fps": "best"}
 DEFAULTS = dict(CONFIG, album="UMDL")
 VIDEO = "https://video.test/watch/abc"
@@ -277,7 +276,7 @@ class Onboarding(Flow):
 
     def test_a_new_build_of_the_same_version_fetches_its_helper_again(self):
         # What locked the owner out on 15 Dec: a new build, the same version
-        # number, and yesterday's helper still in a-Shell.
+        # number, and the previous build's helper still in a-Shell.
         w = self.world
         w.install(CONFIG)
         with open(os.path.join(w.workspace, "helper.for"), "w") as handle:
@@ -289,8 +288,18 @@ class Onboarding(Flow):
         self.assertEqual(len(w.photos), 1)
         self.assertEqual(w.seen("menu") + w.seen("alert"), [])
 
+    def test_what_the_15_december_builds_left_behind_is_removed(self):
+        w = self.world
+        w.install(CONFIG)
+        for name in (".reddit", "page.b64", "page0.b64"):
+            with open(os.path.join(w.workspace, name), "w") as handle:
+                handle.write("left over\n")
+        w.set_scenario(self.one_video())
+        w.share(VIDEO)
+        self.assertEqual([n for n in (".reddit", "page.b64", "page0.b64")
+                          if os.path.exists(os.path.join(w.workspace, n))], [])
+
     def test_a_helper_that_is_behind_is_replaced_from_the_message_that_says_so(self):
-        # Should the two ever disagree all the same, the cure is one tap away.
         w = self.world
         w.install(CONFIG)
         helper = os.path.join(w.workspace, "umdl.py")
@@ -473,253 +482,145 @@ class OneTap(Flow):
         self.assertEqual(w.photos, [])
 
 
-class Reddit(Flow):
-    """docs/BEHAVIOR.md, "Reddit". Reddit answers Shortcuts and nothing in
-    a-Shell, so the shortcut asks about the post and the helper reads the answer."""
+class RedditThroughTheBrowser(Flow):
+    """docs/BEHAVIOR.md, "Reddit". Reddit shows a post only to a browser, so
+    the post is opened in a-Shell's and read off the page."""
 
     SHARE = "https://www.reddit.com/r/me_irl/s/cUdJnFfPwD"
-    INFO = "https://old.reddit.com/api/info.json?id="
+    HOME_PAGE = "https://localhost:8443/wasm.html"
 
-    def reddit(self, world, answer, share=None, post="1gal", lands=None, **ytdlp):
-        """A share link that leads to `post`, and Reddit's answer about it."""
-        share = share or self.SHARE
-        world.redirects[share] = lands or "https://www.reddit.com/r/me_irl/comments/%s/a_post/?share_id=Zz&utm_source=share" % post
-        ids = "t3_" + post
-        comment = re.search(r"/comment/(\w+)", world.redirects[share])
-        if comment:
-            ids += ",t1_" + comment.group(1)
-        if answer is not None:
-            world.pages[self.INFO + ids] = answer
+    def reddit(self, browser, **ytdlp):
         # The tools would be refused if they were asked about the post itself.
-        world.set_scenario({"ytdlp": dict({"suitable": True, "error": "HTTP Error 403: Blocked"}, **ytdlp),
-                            "gallery": {"found": True, "sample": self.jpg}})
-        return ids
+        scenario = {"ytdlp": dict({"suitable": True, "error": "HTTP Error 403: Blocked"}, **ytdlp),
+                    "gallery": {"found": True, "sample": self.jpg}}
+        if browser is not None:
+            scenario["browser"] = browser
+        return scenario
 
     def test_photo_post_is_saved_with_no_question(self):
         w = self.world
         w.install(CONFIG)
-        ids = self.reddit(w, reddit_posts.gallery(3))
+        w.set_scenario(self.reddit({"page": reddit_pages.gallery(3)}))
         w.share(self.SHARE)
         self.assertEqual(len(w.photos), 3)
         self.assertEqual(w.seen("menu") + w.seen("alert"), [])
         self.assertEqual(self.notifications(w), [("Holiday photos", "3 saved to Clips.")])
-        # Shortcuts followed the share link and asked Reddit about the post; nothing else.
-        self.assertEqual(w.fetched, ["expand " + self.SHARE, "get " + self.INFO + "t3_1gal"])
-        self.assertEqual(w.helper_runs[-1][1]["page"], ids)
-        # The originals were fetched, in gallery order, not the resized previews.
+        # The browser went to Reddit, then to the post as a link within the site, and was put back.
+        self.assertEqual(w.browser_visits(), ["https://www.reddit.com/robots.txt", "asked " + self.SHARE])
+        self.assertEqual(w.browser_page(), self.HOME_PAGE)
+        # The originals were fetched, not the resized previews, and nothing from the comments.
         self.assertEqual(w.direct_links(), [["https://i.redd.it/img00.jpg", "https://i.redd.it/img01.jpg",
                                              "https://i.redd.it/img02.jpg"]])
         self.assertIn("Reading post", w.helper_output)
         self.assertNotIn("Reading link", w.helper_output)    # the tools were never asked about the post
-        self.assertEqual(w.browser_visits(), [])             # and a-Shell's browser is not involved
 
-    def test_single_image_from_a_full_link(self):
+    def test_single_image_is_fetched_once(self):
         w = self.world
         w.install(CONFIG)
-        link = "https://www.reddit.com/r/me_irl/comments/1abcde/a_picture/?utm_source=share"
-        self.reddit(w, reddit_posts.IMAGE, share=link, post="1abcde", lands=link)
-        w.share(link)
+        w.set_scenario(self.reddit({"page": reddit_pages.IMAGE}))
+        w.share("https://www.reddit.com/r/me_irl/comments/1abcde/a_picture/?utm_source=share")
         self.assertEqual(w.direct_links(), [["https://i.redd.it/qyvi7xrehmwh1.jpeg"]])
+        self.assertEqual(w.browser_visits()[-1], "asked https://www.reddit.com/r/me_irl/comments/1abcde/a_picture/")
         self.assertEqual(self.notifications(w), [("A picture", "Saved to Clips.")])
 
     def test_video_post_goes_to_yt_dlp_with_its_manifest(self):
         w = self.world
         w.install(CONFIG)
-        self.reddit(w, reddit_posts.VIDEO, post="1vid", urls={"v.redd.it/abc123/DASHPlaylist.mpd": {
+        w.set_scenario(self.reddit({"page": reddit_pages.VIDEO}, urls={"v.redd.it/abc123/DASHPlaylist.mpd": {
             "raw": {"_type": "video", "id": "DASHPlaylist", "title": "DASHPlaylist"},
-            "files": [["DASHPlaylist.mp4", self.clip, "DASHPlaylist"]]}})
+            "files": [["DASHPlaylist.mp4", self.clip, "DASHPlaylist"]]}}))
         w.share(self.SHARE)
-        self.assertEqual([name for name, _, _ in w.photos], ["Cat falls off shelf & lands.mp4"])
-        self.assertEqual(self.notifications(w), [("Cat falls off shelf & lands", "Saved to Clips.")])
+        self.assertEqual([name for name, _, _ in w.photos], ["Cat falls off shelf.mp4"])
+        self.assertEqual(self.notifications(w), [("Cat falls off shelf", "Saved to Clips.")])
 
     def test_post_that_links_elsewhere_is_downloaded_from_there(self):
         w = self.world
         w.install(CONFIG)
-        self.reddit(w, reddit_posts.LINK, post="1lnk", urls={"clips.test": {
+        w.set_scenario(self.reddit({"page": reddit_pages.LINK}, urls={"clips.test": {
             "raw": {"_type": "video", "id": "9", "title": "Nine"},
-            "files": [["9.mp4", self.clip, "Nine"]]}})
+            "files": [["9.mp4", self.clip, "Nine"]]}}))
         w.share(self.SHARE)
         self.assertEqual(len(w.photos), 1)
-
-    def test_a_link_to_a_comment_takes_the_pictures_in_the_comment(self):
-        w = self.world
-        w.install(CONFIG)
-        self.reddit(w, reddit_posts.COMMENT, post="1cmt",
-                    lands="https://www.reddit.com/r/me_irl/comments/1cmt/a_post/comment/kc0mm3nt/?share_id=Zz")
-        w.share(self.SHARE)
-        self.assertEqual(w.fetched[-1], "get " + self.INFO + "t3_1cmt,t1_kc0mm3nt")
-        self.assertEqual(w.direct_links(), [["https://i.redd.it/cpic1.png", "https://i.redd.it/cgif2.gif"]])
 
     def test_large_gallery_still_asks_first(self):
         w = self.world
         w.install(CONFIG)
-        self.reddit(w, reddit_posts.gallery(12))
+        w.set_scenario(self.reddit({"page": reddit_pages.gallery(12)}))
         w.script(("menu", "Custom"), ("ask", "2-3"))
         w.share(self.SHARE)
         self.assertEqual(w.seen("menu")[0][1], "Holiday photos\n\n12 items\n12 photos\nReddit")
         self.assertEqual(w.direct_links()[-1], ["https://i.redd.it/img01.jpg", "https://i.redd.it/img02.jpg"])
         self.assertEqual(len(w.photos), 2)
 
-    @staticmethod
-    def mature(post):
-        """Reddit's answer about a mature post: its age page, unless the request says over 18."""
-        return lambda headers: post if "over18=1" in headers.get("Cookie", "") else reddit_posts.WALL
-
-    def test_a_mature_post_asks_once_whether_you_are_over_18(self):
+    def test_the_page_is_waited_for_while_reddit_checks_the_browser(self):
         w = self.world
         w.install(CONFIG)
-        self.reddit(w, self.mature(reddit_posts.gallery(2)))
-        w.script(("menu", "I am over 18"))
+        w.set_scenario(self.reddit({"page": reddit_pages.gallery(1), "challenge": 3}))
         w.share(self.SHARE)
-        self.assertEqual(w.seen("menu")[0][1:3], ("Mature content\n\nReddit asks whether you are over 18.",
-                                                  ["🔞 I am over 18", "Cancel"]))
-        self.assertEqual(w.sent, [{}, {"Cookie": "over18=1"}])
-        self.assertEqual(len(w.photos), 2)
-        self.assertEqual(w.read_config()["adult"], "1")
-        w.share(self.SHARE)                                   # the answer is kept: not asked again
-        self.assertEqual(len(w.seen("menu")), 1)
-        self.assertEqual(w.sent[-1], {"Cookie": "over18=1"})
-        self.assertEqual(len(w.photos), 4)
-
-    def test_signed_in_the_age_question_still_comes_before_the_sign_in(self):
-        # The owner's phone on 15 Dec: signed in, a mature post. The sign-in was
-        # sent at once, Reddit blocked it, and the age page was never acted on.
-        w = self.world
-        w.install(CONFIG)
-        w.set_cookies([(".reddit.com", "reddit_session")])
-        self.reddit(w, lambda headers: (reddit_posts.BLOCK if "reddit_session" in headers.get("Cookie", "")
-                                        else reddit_posts.gallery(1) if "over18=1" in headers.get("Cookie", "")
-                                        else reddit_posts.WALL))
-        w.script(("menu", "I am over 18"))
-        w.share(self.SHARE)
-        self.assertEqual(w.seen("menu")[0][1], "Mature content\n\nReddit asks whether you are over 18.")
-        self.assertEqual(w.sent, [{}, {"Cookie": "over18=1"}])        # the sign-in was never sent
         self.assertEqual(len(w.photos), 1)
-
-    def test_cancel_at_that_question_downloads_nothing_and_keeps_nothing(self):
-        w = self.world
-        w.install(CONFIG)
-        self.reddit(w, self.mature(reddit_posts.gallery(2)))
-        w.script(("menu", "Cancel"))
-        w.share(self.SHARE)
-        self.assertEqual(w.photos, [])
-        self.assertNotEqual(w.read_config().get("adult"), "1")
-
-    def test_a_post_reddit_keeps_for_members_says_so(self):
-        w = self.world
-        w.install(dict(CONFIG, adult="1"))
-        self.reddit(w, reddit_posts.WALL)                     # over 18 or not, Reddit wants a sign-in
-        w.script(("menu", "Cancel"))
-        w.share(self.SHARE)
-        self.assertEqual(w.seen("menu")[0][1], "Download failed\n\nReddit shows this post only to signed-in members."
-                                               "\n\nSign in, then retry.")
-
-    def test_a_post_anyone_can_see_is_asked_for_without_the_sign_in(self):
-        # Signed in or not, the plain request comes first: it is the one known to work.
-        w = self.world
-        w.install(CONFIG)
-        w.set_cookies([(".reddit.com", "reddit_session")])
-        self.reddit(w, (reddit_posts.gallery(1), reddit_posts.BLOCK))
-        w.share(self.SHARE)
-        self.assertEqual(w.sent, [{}])
-        self.assertEqual(len(w.photos), 1)
-        self.assertEqual(w.helper_runs[-1][1]["signed"], "no")
-
-    def test_a_post_for_members_is_asked_for_again_with_the_sign_in(self):
-        w = self.world
-        w.install(CONFIG)
-        w.set_cookies([(".reddit.com", "reddit_session"), (".reddit.com", "loid"), (".instagram.com", "sessionid")])
-        w.script(("list", "Status"), ("menu", "Done"))
-        w.run()                                               # any run of the helper notices the sign-in
-        self.reddit(w, (reddit_posts.EMPTY, reddit_posts.gallery(2)))
-        w.share(self.SHARE)
-        self.assertEqual(w.sent, [{}, {"Cookie": "reddit_session=value"}])   # Reddit's own, nothing else's
-        self.assertEqual(len(w.photos), 2)
-        self.assertEqual(w.helper_runs[-1][1]["signed"], "yes")
-        log = WithVersions.log_of(w)
-        self.assertIn("sign-in sent yes", log)
-        self.assertIn('the plain request was answered %d characters: {"kind": "Listing"' % len(reddit_posts.EMPTY), log)
-        self.assertNotIn("reddit_session=", log + json.dumps(w.callbacks) + json.dumps([p for _, p in w.helper_runs]))
-
-    def test_not_signed_in_a_post_for_members_is_asked_for_once(self):
-        w = self.world
-        w.install(CONFIG)
-        self.reddit(w, (reddit_posts.EMPTY, reddit_posts.gallery(2)))
-        w.script(("menu", "Cancel"))
-        w.share(self.SHARE)
-        self.assertEqual(w.sent, [{}])
-        self.assertIn("Reddit did not show the post.", w.seen("menu")[0][1])
-
-    def test_signing_out_takes_the_sign_in_back(self):
-        w = self.world
-        w.install(CONFIG)
-        w.set_cookies([(".reddit.com", "reddit_session")])
-        self.reddit(w, reddit_posts.gallery(1))
-        w.share(self.SHARE)
-        self.assertTrue(os.path.exists(os.path.join(w.workspace, ".reddit")))
-        os.remove(w.cookie_store)
-        w.share(self.SHARE)
-        self.assertFalse(os.path.exists(os.path.join(w.workspace, ".reddit")))
 
     def test_what_reddit_answered_is_written_to_the_log(self):
         w = self.world
         w.install(CONFIG)
-        self.reddit(w, reddit_posts.BLOCK)
+        w.set_scenario(self.reddit({"blocked": True}))
         w.script(("menu", "Cancel"))
         w.share(self.SHARE)
-        self.assertIn("reddit: asked for t3_1gal, over 18 not confirmed, signed in no, sign-in sent no, answer", WithVersions.log_of(w))
-        self.assertIn("You've been blocked by network security", WithVersions.log_of(w))
+        self.assertIn("| HTTP 403 | Blocked | You've been blocked", WithVersions.log_of(w))
 
-    def test_a_block_is_reported_as_reddits(self):
-        w = self.world
-        w.install(CONFIG)
-        self.reddit(w, reddit_posts.BLOCK)
-        w.script(("menu", "Cancel"))
-        w.share(self.SHARE)
-        self.assertEqual(w.seen("menu")[0][1], "Download failed\n\nReddit blocked the request.\n\n"
-                                               "Updating tools fixes most failures.")
-        self.assertEqual(w.photos, [])
-
-    def test_a_post_reddit_does_not_show_and_a_post_without_media(self):
-        for answer, post, said in ((reddit_posts.EMPTY, "1gal", "Reddit did not show the post."),
-                                   (reddit_posts.TEXT, "1txt", "No photo or video in this post.")):
+    def test_browser_is_returned_to_the_page_it_was_showing(self):
+        for here, first_stop in (("https://www.instagram.com/accounts/login/", ["https://www.reddit.com/robots.txt"]),
+                                 ("https://www.reddit.com/r/me_irl/", [])):     # already on Reddit: no detour
             w = self.new_world()
             w.install(CONFIG)
-            self.reddit(w, answer, post=post)
+            w.set_scenario(self.reddit({"page": reddit_pages.gallery(1), "start": here}))
+            w.share(self.SHARE)
+            self.assertEqual(len(w.photos), 1, here)
+            self.assertEqual(w.browser_visits(), first_stop + ["asked " + self.SHARE], here)
+            self.assertEqual(w.browser_page(), here)
+
+    def test_a_block_is_reported_as_reddits_and_not_blamed_on_the_account(self):
+        w = self.world
+        w.install(CONFIG)
+        w.set_cookies([(".reddit.com", "reddit_session")])
+        w.set_scenario(self.reddit({"blocked": True}))
+        w.script(("menu", "Cancel"))
+        w.share(self.SHARE)
+        self.assertEqual(w.seen("menu")[0][1], "Download failed\n\nReddit blocked a-Shell's browser.\n\n"
+                                               "Updating tools fixes most failures.")
+        self.assertEqual(w.photos, [])
+        self.assertEqual(w.browser_page(), self.HOME_PAGE)       # put back all the same
+
+    def test_a_post_reddit_does_not_show_points_to_signing_in_only_when_signed_out(self):
+        for cookies, text in (([], "Reddit did not show the post. Sign in to Reddit.\n\nSign in, then retry."),
+                              ([(".reddit.com", "reddit_session")],
+                               "Reddit did not show the post.\n\nUpdating tools fixes most failures.")):
+            w = self.new_world()
+            w.install(CONFIG)
+            w.set_cookies(cookies)
+            w.set_scenario(self.reddit({"silent": True}))
+            w.script(("menu", "Cancel"))
+            w.share(self.SHARE)
+            self.assertEqual(w.seen("menu")[0][1], "Download failed\n\n" + text)
+
+    def test_post_without_media_and_a_browser_that_never_answers(self):
+        for browser, said in (({"page": reddit_pages.TEXT}, "No photo or video in this post."),
+                              (None, "a-Shell's browser did not answer")):
+            w = self.new_world()
+            w.install(CONFIG)
+            w.set_scenario(self.reddit(browser))
             w.script(("menu", "Cancel"))
             w.share(self.SHARE)
             self.assertIn("Download failed\n\n" + said, w.seen("menu")[0][1])
             self.assertEqual(w.photos, [])
 
-    def test_a_link_that_leads_to_no_post_asks_reddit_nothing(self):
+    def test_other_sites_never_involve_the_browser(self):
         w = self.world
         w.install(CONFIG)
-        self.reddit(w, None, lands="https://www.reddit.com/r/me_irl/")
+        w.set_scenario({"ytdlp": {"error": "HTTP Error 403: Blocked"}, "gallery": {"found": False},
+                        "browser": {"page": reddit_pages.gallery(1)}})
         w.script(("menu", "Cancel"))
-        w.share(self.SHARE)
-        self.assertEqual(w.fetched, ["expand " + self.SHARE])
-        self.assertIn("Download failed\n\nReddit did not show the post.", w.seen("menu")[0][1])
-
-    def test_one_posts_answer_is_never_used_for_another(self):
-        w = self.world
-        w.install(CONFIG)
-        self.reddit(w, reddit_posts.gallery(2))
-        w.share(self.SHARE)
-        self.assertEqual(len(w.photos), 2)
-        other = "https://www.reddit.com/r/me_irl/s/0therL1nk"
-        self.reddit(w, None, share=other, lands="https://www.reddit.com/r/me_irl/")   # leads nowhere
-        w.script(("menu", "Cancel"))
-        w.share(other)
-        self.assertEqual(len(w.photos), 2)
-        self.assertIn("Reddit did not show the post.", w.seen("menu")[0][1])
-
-    def test_other_sites_are_not_fetched_by_shortcuts(self):
-        w = self.world
-        w.install(CONFIG)
-        w.set_scenario(self.one_video())
         w.share(VIDEO)
-        self.assertEqual(w.fetched, [])
-        self.assertEqual(w.helper_runs[-1][1]["page"], "")
+        self.assertEqual(w.browser_visits(), [])
 
 
 MANY = [
@@ -1227,15 +1128,6 @@ class Errors(Flow):
     def failing(message):
         return {"ytdlp": {"error": message}, "gallery": {"found": False}}
 
-    def test_the_advice_to_sign_in_is_not_given_to_someone_signed_in(self):
-        w = self.world
-        w.install(CONFIG)
-        w.set_cookies([(".video.test", "sessionid")])
-        w.set_scenario(self.failing("Sign in to confirm your age"))
-        w.script(("menu", "Cancel"))
-        w.share(VIDEO)
-        self.assertNotIn("Sign in, then retry.", w.seen("menu")[0][1])
-
     def test_error_menu_explains_and_cancels(self):
         w = self.world
         w.install(CONFIG)
@@ -1726,7 +1618,7 @@ class Hygiene(Flow):
         known = {"gettext", "setvariable", "nothing", "exit", "number", "math", "count",
                  "dictionary", "detect.dictionary", "getvalueforkey", "text.replace", "text.match",
                  "text.match.getgroup", "base64encode", "detect.link", "getitemfromlist",
-                 "geturlcomponent", "setitemname", "url.expand", "downloadurl", "choosefromlist", "ask", "alert",
+                 "geturlcomponent", "setitemname", "choosefromlist", "ask", "alert",
                  "notification", "openurl", "setclipboard", "delay", "openapp",
                  "photos.createalbum", "savetocameraroll", "conditional", "choosefrommenu",
                  "repeat.each", "repeat.count"}
