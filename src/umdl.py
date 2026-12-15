@@ -646,11 +646,13 @@ def have_cookies():
 
 # ------------------------------------------------------------------ callback
 
-def read_cookie_store(path=None):
+def read_cookie_store(path=None, values=False):
     """Read a-Shell's cookie store (Apple's binarycookies format).
 
     Returns a list of (domain, name, expires) with expires in Unix time, or
-    None when there is no readable store. Values are never read.
+    None when there is no readable store. Values are left unread, except for
+    the one caller that hands a Reddit sign-in to the shortcut (`reddit_key`),
+    which asks for them and gets (domain, name, expires, value).
     """
     try:
         with open(path or SAFARI_COOKIES, "rb") as handle:
@@ -675,7 +677,7 @@ def read_cookie_store(path=None):
                 try:
                     length = struct.unpack("<i", page[start:start + 4])[0]
                     record = page[start:start + length]
-                    domain_at, name_at = struct.unpack("<ii", record[16:24])
+                    domain_at, name_at, _, value_at = struct.unpack("<iiii", record[16:32])
                     expires = struct.unpack("<d", record[40:48])[0]
 
                     def text(at):
@@ -684,7 +686,8 @@ def read_cookie_store(path=None):
 
                     # Apple counts seconds from 1 January 2001.
                     cookies.append((text(domain_at).lower(), text(name_at),
-                                    expires + 978307200 if expires else 0))
+                                    expires + 978307200 if expires else 0)
+                                   + ((text(value_at),) if values else ()))
                 except Exception:
                     continue
     except Exception:
@@ -710,7 +713,7 @@ def signed_in(host, cookies, now=None):
     now = now or time.time()
     entry = site_for(host)
     domains = entry[1] if entry else (base_domain(host),)
-    for domain, name, expires in cookies or []:
+    for domain, name, expires in [c[:3] for c in cookies or []]:
         domain = domain.lstrip(".")
         if not any(domain == d or domain.endswith("." + d) for d in domains):
             continue
@@ -1525,6 +1528,46 @@ def is_reddit(url):
 
 
 PAGE_FILE = os.path.join(WORKSPACE, "page.b64")
+# The Reddit sign-in, for the shortcut to send with its request. A hidden file.
+KEY_FILE = os.path.join(WORKSPACE, ".reddit")
+REDDIT_COOKIES = ("reddit_session", "token_v2")
+
+
+def reddit_key(now=None):
+    """The Reddit sign-in as a Cookie header, or "" when not signed in.
+
+    This is the one place a cookie's value is read. Reddit answers Shortcuts
+    and not a-Shell, so a signed-in request has to be made by the shortcut,
+    and the sign-in lives in a-Shell. It goes to reddit.com and nowhere else,
+    and is never written to the log."""
+    now = now or time.time()
+    found = {}
+    for domain, name, expires, value in read_cookie_store(values=True) or []:
+        domain = domain.lstrip(".")
+        if (domain == "reddit.com" or domain.endswith(".reddit.com")) and name in REDDIT_COOKIES \
+                and not (expires and expires < now) and re.fullmatch(r"[\x21-\x7e]+", value) \
+                and ";" not in value:
+            found[name] = value
+    if "reddit_session" not in found:
+        return ""
+    return "; ".join("%s=%s" % (name, found[name]) for name in REDDIT_COOKIES if name in found)
+
+
+def sync_reddit_key():
+    """Keep the hidden file in step with the sign-in: there while signed in to
+    Reddit, gone otherwise."""
+    key = reddit_key()
+    try:
+        if not key:
+            remove(KEY_FILE)
+            return False
+        with open(KEY_FILE, "w", encoding="ascii") as handle:
+            handle.write(base64.b64encode(key.encode("ascii")).decode("ascii") + "\n")
+        os.chmod(KEY_FILE, 0o600)
+        return True
+    except OSError:
+        return False
+
 IMAGE_TYPES = {"image/jpg": "jpg", "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif",
                "image/webp": "webp"}
 
@@ -1706,8 +1749,9 @@ def browser_codecs():
 def reddit_post(ctx):
     """The post behind a Reddit link, from what the shortcut fetched."""
     text = reddit_listing(ctx)
-    log("reddit: asked for %s, answer %d characters: %s"
-        % (ctx.get("page") or "nothing", len(text), re.sub(r"\s+", " ", text[:160]) or "none"))
+    log("reddit: asked for %s, signed in %s, answer %d characters: %s"
+        % (ctx.get("page") or "nothing", "yes" if os.path.exists(KEY_FILE) else "no", len(text),
+           re.sub(r"\s+", " ", text[:160]) or "none"))
     if not text:
         raise EngineError("Reddit did not show the post.")
     return reddit_read(text)
@@ -2888,6 +2932,7 @@ def cmd_signin(payload):
     if found:
         ui.done()
         log("signed in to " + label)
+        sync_reddit_key()
         return callback(payload, {
             "t": "info", "title": "Signed in to " + label,
             "msg": "Used for %s links from now on." % label})
@@ -2902,6 +2947,7 @@ def forget_sign_ins():
     """Remove what the download tools use to act as the signed-in user: a-Shell's
     cookie store, and the tools' own caches, where gallery-dl keeps tokens."""
     remove(SAFARI_COOKIES)
+    remove(KEY_FILE)
     for folder in (os.path.join(HOME, ".cache", "gallery-dl"), os.path.join(HOME, ".cache", "yt-dlp"),
                    os.path.join(HOME, "Library", "Caches", "yt-dlp")):
         shutil.rmtree(folder, ignore_errors=True)
@@ -2959,10 +3005,15 @@ def main(argv):
     use_site_dirs(read_json(STATE_FILE, {}).get("site_dirs"))
     commands = ("run", "setup", "update", "status", "signin", "logout", "reset")
     if command not in commands or to_int(payload.get("p"), PROTOCOL) != PROTOCOL:
-        # A shortcut from another version is talking to this helper.
-        callback(payload, {"t": "error", "kind": "outdated", "url": "",
+        # A shortcut from another version is talking to this helper. `newer`
+        # says which of the two is behind, so the shortcut can offer the cure:
+        # fetch the helper again, or get a newer shortcut.
+        theirs = to_int(payload.get("p"), 0)
+        callback(payload, {"t": "error", "kind": "outdated", "url": str(payload.get("url") or ""),
+                           "newer": "helper" if theirs < PROTOCOL else "shortcut",
                            "msg": "The shortcut and its helper are different versions."})
         return 2
+    sync_reddit_key()
     try:
         if command == "run":
             cmd_run(payload, blob)

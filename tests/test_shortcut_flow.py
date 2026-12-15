@@ -272,7 +272,52 @@ class Onboarding(Flow):
         self.assertFalse(os.path.exists(os.path.join(w.workspace, "env")))
         self.assertEqual(len(w.photos), 1)
         with open(os.path.join(w.workspace, "helper.for")) as handle:
-            self.assertEqual(handle.read().strip(), VERSION["shortcut"])
+            self.assertEqual(handle.read().strip(), w.helper_mark)
+
+    def test_a_new_build_of_the_same_version_fetches_its_helper_again(self):
+        # What locked the owner out on 15 Dec: a new build, the same version
+        # number, and yesterday's helper still in a-Shell.
+        w = self.world
+        w.install(CONFIG)
+        with open(os.path.join(w.workspace, "helper.for"), "w") as handle:
+            handle.write(VERSION["shortcut"] + "-0ldbu1ld\n")
+        with open(os.path.join(w.workspace, "umdl.py"), "w") as handle:
+            handle.write("raise SystemExit('the helper of an earlier build')\n")
+        w.set_scenario(self.one_video())
+        w.share(VIDEO)
+        self.assertEqual(len(w.photos), 1)
+        self.assertEqual(w.seen("menu") + w.seen("alert"), [])
+
+    def test_a_helper_that_is_behind_is_replaced_from_the_message_that_says_so(self):
+        # Should the two ever disagree all the same, the cure is one tap away.
+        w = self.world
+        w.install(CONFIG)
+        helper = os.path.join(w.workspace, "umdl.py")
+        with open(helper, encoding="utf-8") as handle:
+            current = handle.read()
+        with open(helper, "w", encoding="utf-8") as handle:
+            handle.write(re.sub(r"^PROTOCOL = \d+", "PROTOCOL = 1", current, flags=re.M))
+        w.set_scenario(self.one_video())
+        w.script(("menu", "Update"))
+        w.share(VIDEO)
+        self.assertEqual(w.seen("menu")[0][1:3], ("Helper out of date", ["⬇️ Update", "Cancel"]))
+        self.assertEqual(w.seen("openurl"), [])          # not sent to a download page
+        self.assertEqual(len(w.photos), 1)               # and the download that was asked for happens
+
+    def test_a_shortcut_that_is_behind_is_sent_to_the_newer_one(self):
+        w = self.world
+        w.install(CONFIG)
+        helper = os.path.join(w.workspace, "umdl.py")
+        with open(helper, encoding="utf-8") as handle:
+            current = handle.read()
+        with open(helper, "w", encoding="utf-8") as handle:
+            handle.write(re.sub(r"^PROTOCOL = \d+", "PROTOCOL = 999", current, flags=re.M))
+        w.set_scenario(self.one_video())
+        w.script(("menu", "Get it"))
+        w.share(VIDEO)
+        self.assertEqual(w.seen("menu")[0][1:3], ("UMDL is out of date\n\nA newer shortcut is needed.",
+                                                  ["⬇️ Get it", "Cancel"]))
+        self.assertEqual(w.seen("openurl")[0][1], "https://github.com/TheKfcBandit/UMDL/releases/latest")
 
 
 class OneTap(Flow):
@@ -426,19 +471,6 @@ class OneTap(Flow):
         self.assertEqual(w.seen("list")[0][2], MAIN_MENU)
         self.assertEqual(w.photos, [])
 
-    def test_helper_from_another_version_is_reported_as_out_of_date(self):
-        w = self.world
-        w.install(CONFIG)
-        path = os.path.join(w.workspace, "umdl.py")
-        with open(path) as handle:
-            source = handle.read()
-        with open(path, "w") as handle:
-            handle.write(source.replace("PROTOCOL = %d" % VERSION["protocol"], "PROTOCOL = 99"))
-        w.script(("menu", "Update"))
-        w.share(VIDEO)
-        self.assertIn("out of date", w.seen("menu")[0][1])
-        self.assertEqual(w.seen("openurl")[0][1], VERSION["url"])
-
 
 class Reddit(Flow):
     """docs/BEHAVIOR.md, "Reddit". Reddit answers Shortcuts and nothing in
@@ -527,13 +559,41 @@ class Reddit(Flow):
         self.assertEqual(w.direct_links()[-1], ["https://i.redd.it/img01.jpg", "https://i.redd.it/img02.jpg"])
         self.assertEqual(len(w.photos), 2)
 
+    def test_signed_in_to_reddit_the_request_carries_the_sign_in(self):
+        w = self.world
+        w.install(CONFIG)
+        self.reddit(w, reddit_posts.gallery(1))
+        w.share(self.SHARE)                                   # signed out: a plain request
+        self.assertEqual(w.sent, [{}])
+        self.assertFalse(os.path.exists(os.path.join(w.workspace, ".reddit")))
+        w.set_cookies([(".reddit.com", "reddit_session"), (".reddit.com", "loid"), (".instagram.com", "sessionid")])
+        w.script(("list", "Status"), ("menu", "Done"))
+        w.run()                                               # any run of the helper notices the sign-in
+        w.share(self.SHARE)
+        self.assertEqual(w.sent[-1], {"Cookie": "reddit_session=value"})     # Reddit's own, nothing else's
+        self.assertEqual(len(w.photos), 2)
+        log = WithVersions.log_of(w)
+        self.assertIn("signed in yes", log)
+        self.assertNotIn("reddit_session=", log + json.dumps(w.callbacks) + json.dumps([p for _, p in w.helper_runs]))
+
+    def test_signing_out_takes_the_sign_in_back(self):
+        w = self.world
+        w.install(CONFIG)
+        w.set_cookies([(".reddit.com", "reddit_session")])
+        self.reddit(w, reddit_posts.gallery(1))
+        w.share(self.SHARE)
+        self.assertTrue(os.path.exists(os.path.join(w.workspace, ".reddit")))
+        os.remove(w.cookie_store)
+        w.share(self.SHARE)
+        self.assertFalse(os.path.exists(os.path.join(w.workspace, ".reddit")))
+
     def test_what_reddit_answered_is_written_to_the_log(self):
         w = self.world
         w.install(CONFIG)
         self.reddit(w, reddit_posts.BLOCK)
         w.script(("menu", "Cancel"))
         w.share(self.SHARE)
-        self.assertIn("reddit: asked for t3_1gal, answer", WithVersions.log_of(w))
+        self.assertIn("reddit: asked for t3_1gal, signed in no, answer", WithVersions.log_of(w))
         self.assertIn("You've been blocked by network security", WithVersions.log_of(w))
 
     def test_a_block_is_reported_as_reddits(self):

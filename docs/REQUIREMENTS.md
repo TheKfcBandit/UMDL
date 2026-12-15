@@ -72,7 +72,7 @@ Changed after the first device test (1.1.0):
 - YouTube above 1080p is AV1 or VP9 only, and Photos takes neither, so those downloads are converted when saved to Photos. With AV1 on an iPhone 15 Pro or later that takes about as long as the video runs. VP9 is much slower: its hardware decoder on iOS is reserved for apps Apple grants an entitlement to, which a-Shell is not, so it is read in software. UMDL takes AV1 where it can, asks before converting unless told not to, and never converts for Files.
 - An HDR version is taken over a plain one of the same size, and a conversion passes its colour information on. Whether Photos then shows it as HDR has not been checked on a device.
 - iOS pauses a-Shell when it leaves the screen. A download or conversion does not move in the background; it carries on when a-Shell is in front again, or from its working folder if iOS closed a-Shell meanwhile.
-- Reddit is read through one request Shortcuts makes to `old.reddit.com/api/info.json`. There is nothing to fall back to: if Reddit closes that too, Reddit links fail until UMDL is updated. Posts Reddit shows only to signed-in members are out of reach, since Shortcuts carries no sign-in.
+- Reddit is read through one request Shortcuts makes to `old.reddit.com/api/info.json`. There is nothing to fall back to: if Reddit closes that too, Reddit links fail until UMDL is updated. Signed in to Reddit, the request carries the sign-in, handed over by the helper.
 - The shortcut must keep the name "UMDL".
 - Shortcuts has no custom animation. Progress is shown as a live bar in a-Shell and a notification at the end.
 - Live streams are skipped while they are live.

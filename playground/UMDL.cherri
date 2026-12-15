@@ -43,6 +43,12 @@
 // payload or callback format does.
 @umdlVersion = "2.0.0"
 @protocol = "13"
+// Changes with every change to the helper (a test keeps it in step: "make stamp").
+// A shortcut whose stamp differs from the one its helper was fetched for fetches
+// the helper again, so a new build never talks to an old helper.
+@helperStamp = "0e56e73e"
+@helperMark = "{@umdlVersion}-{@helperStamp}"
+@forceHelper = "0"
 
 @shared = "{ShortcutInput}"
 @link = ""
@@ -197,6 +203,31 @@ if @shared beginsWith "UMDLCB:" {
             }
         }
 
+        // The shortcut and the helper disagree about how they talk. The helper
+        // says which of the two is behind. An older helper is replaced here and
+        // now; only an older shortcut needs a download.
+        @cbKind = "{cb['kind']}"
+        if @cbKind == "outdated" {
+            @cbType = "outdated"
+            @errNewer = "{cb['newer']}"
+            if @errNewer == "helper" {
+                menu "UMDL is out of date\n\nA newer shortcut is needed." {
+                    item "⬇️ Get it":
+                        openURL("https://github.com/TheKfcBandit/UMDL/releases/latest")
+                        stop()
+                    item "Cancel":
+                        stop()
+                }
+            }
+            menu "Helper out of date" {
+                item "⬇️ Update":
+                    @forceHelper = "1"
+                item "Cancel":
+                    stop()
+            }
+            @link = "{cb['url']}"
+        }
+
         if @cbType == "error" {
             @errKind = "{cb['kind']}"
             @errText = "{cb['msg']}"
@@ -204,15 +235,6 @@ if @shared beginsWith "UMDLCB:" {
             if @errKind == "install" {
                 alert("Tool install failed.\n\n{@errText}", "Setup incomplete")
                 stop()
-            }
-            if @errKind == "outdated" {
-                menu "UMDL is out of date\n\n{@errText}" {
-                    item "⬇️ Update":
-                        openURL("https://github.com/TheKfcBandit/UMDL/releases/latest")
-                        stop()
-                    item "Cancel":
-                        stop()
-                }
             }
             if @errKind == "nolink" {
                 alert("Share a post to UMDL, or copy its link.", "No link")
@@ -314,7 +336,7 @@ if @haveCfg == "0" {
 
     // The helper is fetched again whenever the shortcut's version changes.
     @needsHelper = "1"
-    if @state contains "FOR:{@umdlVersion}:END" {
+    if @state contains "FOR:{@helperMark}:END" {
         @needsHelper = "0"
     }
 
@@ -824,18 +846,21 @@ if @toolCmd == "none" {
     }
 }
 
+if @forceHelper == "1" {
+    @needsHelper = "1"
+}
 @fetchInApp = "0"
 if @needsHelper == "1" {
     // Downloaded without opening a-Shell when possible.
     // "env" is the virtual environment version 1.0 used; it is no longer needed.
     const helperFetch = rawAction("AsheKube.app.a-Shell.ExecuteCommandIntent", {
-        "command": "dash -c 'W=\"$HOME/Documents/UMDL\"; mkdir -p $W; rm -rf $W/env $W/umdl.new; curl -fsL --max-time 60 https://raw.githubusercontent.com/TheKfcBandit/UMDL/v2/src/umdl.py -o $W/umdl.new && mv -f $W/umdl.new $W/umdl.py && echo {@umdlVersion} > $W/helper.for; if [ -f $W/umdl.py ] && [ -f $W/helper.for ]; then echo \"FOR:$(cat $W/helper.for):END\"; fi; echo DONE'",
+        "command": "dash -c 'W=\"$HOME/Documents/UMDL\"; mkdir -p $W; rm -rf $W/env $W/umdl.new; curl -fsL --max-time 60 https://raw.githubusercontent.com/TheKfcBandit/UMDL/v2/src/umdl.py -o $W/umdl.new && mv -f $W/umdl.new $W/umdl.py && echo {@helperMark} > $W/helper.for; if [ -f $W/umdl.py ] && [ -f $W/helper.for ]; then echo \"FOR:$(cat $W/helper.for):END\"; fi; echo DONE'",
         "openWindow": "close",
         "keepGoing": true,
         "ShowWhenRun": false
     })
     @helperState = "{helperFetch}"
-    if @helperState !contains "FOR:{@umdlVersion}:END" {
+    if @helperState !contains "FOR:{@helperMark}:END" {
         // The background extension could not fetch it. Download it in the app instead.
         @fetchInApp = "1"
     }
@@ -869,9 +894,29 @@ if @toolCmd == "run" {
                 const commentId = getMatchGroup(commentMatch, 1)
                 @pageIds = "{@pageIds},t1_{commentId}"
             }
-            const redditAnswer = downloadURL("https://old.reddit.com/api/info.json?id={@pageIds}")
-            const redditText = text("{redditAnswer}")
-            const redditBlob = base64Encode(redditText, "None")
+            // Signed in to Reddit in a-Shell: the helper leaves that sign-in for this
+            // request, so posts Reddit shows only to members can be read. It goes
+            // to reddit.com and nowhere else.
+            const redditKeyRead = rawAction("AsheKube.app.a-Shell.ExecuteCommandIntent", {
+                "command": "dash -c 'K=\"$HOME/Documents/UMDL/.reddit\"; if [ -f $K ]; then echo \"RK:$(cat $K):END\"; fi; echo DONE'",
+                "openWindow": "close",
+                "keepGoing": true,
+                "ShowWhenRun": false
+            })
+            @redditKeyState = "{redditKeyRead}"
+            @redditText = ""
+            if @redditKeyState contains "RK:" {
+                const keyMatch = matchText("RK:(\\S+):END", @redditKeyState)
+                const keyGroup = getMatchGroup(keyMatch, 1)
+                @redditKeyBlob = "{keyGroup}"
+                const keyData = base64Decode(@redditKeyBlob)
+                const redditSigned = downloadURL("https://old.reddit.com/api/info.json?id={@pageIds}", {"Cookie": "{keyData}"})
+                @redditText = "{redditSigned}"
+            } else {
+                const redditAnswer = downloadURL("https://old.reddit.com/api/info.json?id={@pageIds}")
+                @redditText = "{redditAnswer}"
+            }
+            const redditBlob = base64Encode(@redditText, "None")
             rawAction("AsheKube.app.a-Shell.ExecuteCommandIntent", {
                 "command": "dash -c 'W=\"$HOME/Documents/UMDL\"; mkdir -p $W; echo {redditBlob} > $W/page.b64'",
                 "openWindow": "close",
@@ -901,7 +946,7 @@ if @needsHelper == "1" {
 }
 if @fetchInApp == "1" {
     // If the download fails here too, the shortcut is reopened to report it (section 1).
-    @appCommand = "mkdir -p $HOME/Documents/UMDL\ncd $HOME/Documents/UMDL\nrm -rf env umdl.py helper.for\ncurl -fsL --max-time 60 https://raw.githubusercontent.com/TheKfcBandit/UMDL/v2/src/umdl.py -o umdl.py\ndash -c 'if [ -s umdl.py ]; then echo {@umdlVersion} > helper.for; else open \"shortcuts://run-shortcut?name=UMDL&input=text&text=UMDL-HELPER-MISSING\"; fi'\npip install -q --disable-pip-version-check --upgrade yt-dlp gallery-dl\npython umdl.py {@toolCmd} {@blob}\nclear && cd"
+    @appCommand = "mkdir -p $HOME/Documents/UMDL\ncd $HOME/Documents/UMDL\nrm -rf env umdl.py helper.for\ncurl -fsL --max-time 60 https://raw.githubusercontent.com/TheKfcBandit/UMDL/v2/src/umdl.py -o umdl.py\ndash -c 'if [ -s umdl.py ]; then echo {@helperMark} > helper.for; else open \"shortcuts://run-shortcut?name=UMDL&input=text&text=UMDL-HELPER-MISSING\"; fi'\npip install -q --disable-pip-version-check --upgrade yt-dlp gallery-dl\npython umdl.py {@toolCmd} {@blob}\nclear && cd"
 }
 
 openApp("AsheKube.app.a-Shell")

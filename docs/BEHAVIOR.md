@@ -143,7 +143,9 @@ The title is the post's title, or `UMDL` when the site gives none.
 |---|---|---|
 | A newer UMDL has been released | "UMDL 1.9.0 available", "Installed: 1.8.0", with **⬇️ Update** (opens the release page) and **Later** | `OneTap.test_newer_release_is_offered_after_the_download`, `OneTap.test_declining_the_update_ends_quietly` |
 | A newer helper, yt-dlp or gallery-dl exists | **Updates available** and one line for each, such as "Helper 2.0.1" and "yt-dlp 2026.12.01", with **⬇️ Update** (a-Shell upgrades the tools and the helper, then **Tools updated**) and **Later**. Nothing is installed without **Update**. Each set of versions is offered once; after **Later** UMDL stays quiet until something newer still appears. Looked up once a day, from this repository and PyPI | `Errors.test_nothing_updates_by_itself`, `Errors.test_update_at_that_prompt_updates_the_tools_and_the_helper` |
-| The shortcut and the helper are different versions | "UMDL is out of date." and the reason, with **⬇️ Update** and **Cancel**. Shown in place of the download | `OneTap.test_helper_from_another_version_is_reported_as_out_of_date` |
+| A new build of the shortcut is installed, even one with the same version number | It fetches its own helper on the first run, with no question | `Onboarding.test_a_new_build_of_the_same_version_fetches_its_helper_again` |
+| The helper is behind the shortcut all the same | **Helper out of date**, with **⬇️ Update** and **Cancel**. Update fetches the helper that belongs to this shortcut, then carries on with what was asked | `Onboarding.test_a_helper_that_is_behind_is_replaced_from_the_message_that_says_so` |
+| The shortcut is behind the helper | "UMDL is out of date. A newer shortcut is needed.", with **⬇️ Get it** (the release page) and **Cancel** | `Onboarding.test_a_shortcut_that_is_behind_is_sent_to_the_newer_one` |
 
 Three things happen without being shown:
 
@@ -371,7 +373,7 @@ The first time, iOS asks whether UMDL may connect to reddit.com; that is Shortcu
 
 Whatever Reddit answered, its first words go to the log (`Reddit.test_what_reddit_answered_is_written_to_the_log`), and one post's answer is never used for another link (`Reddit.test_one_posts_answer_is_never_used_for_another`).
 
-Signing in to Reddit does not change any of this: Shortcuts does not carry a-Shell's sign-ins, so posts Reddit shows only to members are not shown.
+**Signed in to Reddit** (Sign in › Reddit), the shortcut's request carries that sign-in, so posts Reddit shows only to members can be read (`Reddit.test_signed_in_to_reddit_the_request_carries_the_sign_in`). The sign-in is made and kept in a-Shell; the helper leaves a copy of it for the shortcut in a hidden file in UMDL's folder, which is removed when you sign out (`Reddit.test_signing_out_takes_the_sign_in_back`). It is sent to reddit.com and nowhere else, and it is the only sign-in UMDL ever reads; the others are used by the download tools alone.
 
 ## Large downloads
 

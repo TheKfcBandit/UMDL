@@ -142,6 +142,7 @@ class World:
         self.redirects = {}   # where "Expand URL" lands: address -> address
         self.pages = {}       # what "Get Contents of URL" is answered: address -> text
         self.fetched = []     # what Shortcuts itself asked the network for, in order
+        self.sent = []        # the headers of each "Get Contents of URL"
         self.helper_runs = [] # (command, decoded payload)
         self.callbacks = []   # callback texts waiting to re-run the shortcut
         self.helper_output = ""
@@ -174,6 +175,13 @@ class World:
             open(flag, "w").close()
         elif os.path.exists(flag):
             os.remove(flag)
+
+    @property
+    def helper_mark(self):
+        """What the shortcut writes to helper.for: its version and the helper's stamp."""
+        with open(os.path.join(ROOT, "src", "UMDL.cherri"), encoding="utf-8") as handle:
+            stamp = re.search(r'^@helperStamp = "([0-9a-f]+)"', handle.read(), flags=re.M).group(1)
+        return "%s-%s" % (self.version, stamp)
 
     def set_version_json(self, data):
         with open(os.path.join(self.home, ".fake-version.json"), "w") as handle:
@@ -246,7 +254,7 @@ class World:
         os.makedirs(self.workspace, exist_ok=True)
         shutil.copy(os.path.join(ROOT, "src", "umdl.py"), os.path.join(self.workspace, "umdl.py"))
         with open(os.path.join(self.workspace, "helper.for"), "w") as handle:
-            handle.write(self.version + "\n")
+            handle.write(self.helper_mark + "\n")
         if tools:
             shutil.copytree(os.path.join(FAKES, "site"), os.path.join(self.home, "site-packages"),
                             dirs_exist_ok=True)
@@ -736,6 +744,8 @@ class Run:
             if p.get("WFHTTPMethod", "GET") != "GET" or address not in world.pages:
                 raise SimError("Shortcuts would fetch something the test did not expect: %r" % address)
             world.fetched.append("get " + address)
+            headers = as_dict(get("WFHTTPHeaders")) or {}
+            world.sent.append({str(k): as_text(v) for k, v in headers.items()})
             return world.pages[address]
         if name == "detect.link":
             return re.findall(r"https?://[^\s<>\"']+", as_text(get("WFInput")))

@@ -23,6 +23,12 @@ class Versions(unittest.TestCase):
         found = re.search(r'^@umdlVersion = "([^"]+)"', self.shortcut, flags=re.M).group(1)
         self.assertEqual(found, self.meta["shortcut"])
 
+    def test_the_shortcut_carries_the_stamp_of_this_helper(self):
+        # Run "make stamp" after changing src/umdl.py.
+        import hashlib
+        stamp = hashlib.sha256(self.helper.encode("utf-8")).hexdigest()[:8]
+        self.assertEqual(re.search(r'^@helperStamp = "([^"]*)"', self.shortcut, flags=re.M).group(1), stamp)
+
     def test_helper_version(self):
         found = re.search(r'^HELPER_VERSION = "([^"]+)"', self.helper, flags=re.M).group(1)
         self.assertEqual(found, self.meta["helper"])

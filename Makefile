@@ -9,7 +9,7 @@ CHERRI ?= cherri
 PYTHON ?= python3
 SIGNING_API ?= https://sign.shortcuty.app/api/v1/sign
 
-.PHONY: build test sign icons playground clean
+.PHONY: build test sign icons playground stamp clean
 
 build:
 	$(CHERRI) src/UMDL.cherri --skip-sign --debug --no-ansi > /dev/null
@@ -34,6 +34,11 @@ icons:
 	$(PYTHON) tools/make_icons.py
 
 playground:
+	$(PYTHON) tools/make_playground.py
+
+# After any change to src/umdl.py: the shortcut carries the helper's stamp.
+stamp:
+	$(PYTHON) tools/stamp.py
 	$(PYTHON) tools/make_playground.py
 
 clean:

@@ -162,7 +162,7 @@ a-Shell reports a background action as failed when the last command exits with a
 
 a-Shell's `internalbrowser` is a web view inside the app. Its cookies are stored in `~/Library/Cookies/Cookies.binarycookies`, which is where yt-dlp and gallery-dl look when told to use Safari's cookies, so a sign-in made there is available to both tools with nothing copied.
 
-The helper reads the same file to answer one question: is this site signed in? It parses the names and domains only, never the values. For the listed sites it looks for the site's own session cookie (`sessionid` for Instagram, `reddit_session` for Reddit, and so on); for any other site, for a cookie whose name looks like a session. `signin` opens the page, polls the file until that cookie appears or ten minutes pass, and calls back either way. `status` uses the same check.
+The helper reads the same file to answer one question: is this site signed in? It parses the names and domains only, never the values, with one exception: `reddit_key()` reads the value of Reddit's session cookies, because the request that needs them is made by the shortcut (see [Reddit](#reddit-read-by-the-shortcut)). For the listed sites it looks for the site's own session cookie (`sessionid` for Instagram, `reddit_session` for Reddit, and so on); for any other site, for a cookie whose name looks like a session. `signin` opens the page, polls the file until that cookie appears or ten minutes pass, and calls back either way. `status` uses the same check.
 
 ## Files in a-Shell
 
@@ -171,7 +171,8 @@ Everything is under `~/Documents/UMDL`, visible in the Files app as *a-Shell ›
 | Path | Purpose |
 |---|---|
 | `umdl.py` | The helper |
-| `helper.for` | The shortcut version that downloaded the helper. A different version downloads it again |
+| `helper.for` | The mark of the shortcut build that downloaded the helper: its version and the helper's stamp (`@helperStamp`, the start of the SHA-256 of `src/umdl.py`, kept in step by `make stamp` and a test). A shortcut with another mark downloads the helper again, so a new build never talks to an old helper, version number changed or not |
+| `.reddit` | The Reddit sign-in as a Cookie header, base64, while signed in to Reddit. Hidden; removed on sign-out |
 | `page.b64` | Reddit's answer about the post last shared, as base64, written by the shortcut |
 | `config.b64` | Settings, as base64 JSON |
 | `state.json` | When the tools and the version file were last checked, any extra folder pip installs to, and what was learned about Photos on this device (`photos_off`) |
@@ -243,6 +244,8 @@ In the shortcut, for a link on `reddit.com` or `redd.it`:
 3. **Get Contents of URL** fetches `old.reddit.com/api/info.json?id=t3_<id>` (with `,t1_<comment>` for a comment link).
 4. The answer, as base64, is written to `page.b64` in UMDL's folder by a background a-Shell command. It can be tens of kilobytes; a background command takes it whole, where the command that opens a-Shell travels as a link.
 5. The payload carries `page`, the ids that were asked about.
+
+When a-Shell is signed in to Reddit, the request in step 3 carries a `Cookie` header. The sign-in lives in a-Shell's cookie store, which Shortcuts cannot read, so every run of the helper keeps `.reddit` in step with it (`sync_reddit_key`): `reddit_session` and `token_v2` for `reddit.com`, unexpired, as one header line in base64. The shortcut reads the file with a background command just before the request. The value is never logged and never put in a payload or a callback.
 
 In the helper, `reddit_listing()` takes `page.b64` only when it holds the post the payload names (or is plainly a refusal), and keeps a copy in the job's folder so a resumed job needs no second request. `reddit_read()` turns the answer into `{"id", "title", "umdl": [kind, value]}`:
 

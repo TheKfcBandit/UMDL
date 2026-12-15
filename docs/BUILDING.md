@@ -154,6 +154,10 @@ version.json             what installed copies check for updates
 CHANGELOG.md             what changed in each version
 ```
 
+## After changing the helper
+
+Run `make stamp`. The shortcut carries the helper's stamp and fetches its helper again when the stamp of the installed one differs; a test fails until the stamp matches `src/umdl.py`. A protocol change without this once left a new build talking to the previous build's helper, with no way out.
+
 ## The v2 branch
 
 Work past 1.9.0 is on the branch `v2`; `main` is what installed shortcuts fetch their helper from, so it stays at the last finished version. CI builds `v2` on every push and never releases from it. A shortcut built from `v2` fetches its helper and `version.json` from `v2`.

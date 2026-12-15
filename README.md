@@ -79,7 +79,7 @@ Some posts need an account, and some sites (Instagram among them) often refuse d
 
 **Status** in the menu lists which sites are signed in at any time.
 
-The sign-in is a cookie kept by a-Shell on your device. yt-dlp and gallery-dl read it from there. UMDL never sees your password and never reads a cookie's value, only which site it belongs to. Some sites, Google among them, do not allow signing in from an app's built-in browser.
+The sign-in is a cookie kept by a-Shell on your device. yt-dlp and gallery-dl read it from there. UMDL never sees your password and does not read a cookie's value, only which site it belongs to. Reddit is the one exception: Reddit answers Shortcuts and not a-Shell, so the helper hands your Reddit sign-in to the shortcut, which sends it to reddit.com and nowhere else. Some sites, Google among them, do not allow signing in from an app's built-in browser.
 
 Settings › *Reset* › **Sign out of all sites** deletes the cookie file the download tools read.
 
