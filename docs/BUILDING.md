@@ -158,8 +158,6 @@ CHANGELOG.md             what changed in each version
 
 Run `make stamp`. The shortcut carries the helper's stamp and fetches its helper again when the stamp of the installed one differs; a test fails until the stamp matches `src/umdl.py`. A protocol change without this once left a new build talking to the previous build's helper, with no way out.
 
-## The v2 branch
+## Work on a branch
 
-Work past 1.9.0 is on the branch `v2`; `main` is what installed shortcuts fetch their helper from, so it stays at the last finished version. CI builds `v2` on every push and never releases from it. A shortcut built from `v2` fetches its helper and `version.json` from `v2`.
-
-To merge when it is ready: set `BRANCH = "main"` in `src/umdl.py`, replace `/UMDL/v2/` with `/UMDL/main/` in `src/UMDL.cherri`, remove `"branch"` from `version.json`, run `make playground` and the tests (one of them checks the three agree), then merge `v2` into `main`.
+`main` is what installed shortcuts fetch their helper and `version.json` from, so unfinished work goes on a branch. 2.0 was built on `v2`. To do that again: set `BRANCH` in `src/umdl.py` to the branch, replace `/UMDL/main/` with `/UMDL/<branch>/` in `src/UMDL.cherri`, add `"branch": "<branch>"` to `version.json`, add the branch to `on.push.branches` in `.github/workflows/build.yml`, and `make stamp`. A test checks the three agree. Undo the same edits before merging.

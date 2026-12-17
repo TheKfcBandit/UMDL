@@ -43,7 +43,7 @@ PROTOCOL = 14
 
 REPO = "TheKfcBandit/UMDL"
 # The branch this helper and its shortcut are fetched from. "main" once v2 is merged.
-BRANCH = "v2"
+BRANCH = "main"
 RAW_BASE = "https://raw.githubusercontent.com/%s/%s" % (REPO, BRANCH)
 RELEASES_URL = "https://github.com/%s/releases/latest" % REPO
 CALLBACK_PREFIX = "UMDLCB:"

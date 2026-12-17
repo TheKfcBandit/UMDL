@@ -4,11 +4,11 @@
 [![Release](https://img.shields.io/github/v/release/TheKfcBandit/UMDL)](https://github.com/TheKfcBandit/UMDL/releases/latest)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
-**Universal Media Downloader for iPhone and iPad.** Share a post or a video to UMDL and it is saved to your Photos at the best quality. One tap, no menus, unless you ask for them.
+**Universal Media Downloader for iPhone and iPad.** Share a post or a video to UMDL and it is saved to Photos, or to Files, at the best quality. One tap. UMDL asks only when there is a real choice, and never updates or retries anything behind your back.
 
 UMDL is a free and open-source Shortcut. Downloads run on your own device with [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [gallery-dl](https://github.com/mikf/gallery-dl) inside the free [a-Shell](https://apps.apple.com/app/a-shell/id1473805438) app. Nothing you share is sent to a UMDL server, because there isn't one.
 
-> **Status: 1.9.0.** Confirmed on a device: setup, sign-in, private posts from Instagram and X, YouTube up to 4K60 HDR with the quality question, saving from a-Shell straight into Photos. Not yet reported from a device: Reddit read from the post's page (1.8), and the new large-download question (1.9). [docs/BEHAVIOR.md](docs/BEHAVIOR.md) keeps the list. Please [report](https://github.com/TheKfcBandit/UMDL/issues) what you find.
+> **Status: 2.0.0.** Confirmed on a device: setup, sign-in, private posts from Instagram and X, YouTube up to 4K60 HDR with the quality question, saving from a-Shell straight into Photos. **Reddit does not work:** Reddit blocks a-Shell's requests on the test device. New in 2.0 and not yet reported from a device: the Files choice at the quality question, the conversion questions, the update prompt and the new icons.
 
 ## Install
 
@@ -75,7 +75,7 @@ To skip all of this, set **Save to** to Files: the best version is kept exactly 
 
 ## Signing in
 
-Some posts need an account, and some sites (Instagram among them) often refuse downloads that are not signed in. Reddit shows some posts only to a signed-in visitor. Choose **Sign in** in the menu: a-Shell opens the site's sign-in page in its own browser. Sign in as usual. As soon as the site has stored the sign-in, UMDL brings you back to Shortcuts and says **Signed in to** *site*.
+Some posts need an account, and some sites (Instagram among them) often refuse downloads that are not signed in. Choose **Sign in** in the menu: a-Shell opens the site's sign-in page in its own browser. Sign in as usual. As soon as the site has stored the sign-in, UMDL brings you back to Shortcuts and says **Signed in to** *site*.
 
 **Status** in the menu lists which sites are signed in at any time.
 
